@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B3A55"/>
+      <stop offset="1" stop-color="#172238"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="230"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <g transform="translate(0 -48)">
+      <rect x="112" y="300" width="800" height="560" rx="48" fill="#DDB46C"/>
+      <path d="M144 328 a28 28 0 0 1 28 -28 H172 V286 a26 26 0 0 1 26 -26 H286 a26 26 0 0 1 26 26 V300 H852 a28 28 0 0 1 28 28 V800 H144 Z" fill="#FF453A"/>
+      <rect x="144" y="312" width="736" height="488" rx="28" fill="#000" fill-opacity="0.14"/>
+      <path d="M144 352 a28 28 0 0 1 28 -28 H305 V310 a26 26 0 0 1 26 -26 H419 a26 26 0 0 1 26 26 V324 H852 a28 28 0 0 1 28 28 V800 H144 Z" fill="#FF9F0A"/>
+      <rect x="144" y="336" width="736" height="464" rx="28" fill="#000" fill-opacity="0.14"/>
+      <path d="M144 376 a28 28 0 0 1 28 -28 H438 V334 a26 26 0 0 1 26 -26 H552 a26 26 0 0 1 26 26 V348 H852 a28 28 0 0 1 28 28 V800 H144 Z" fill="#FFD60A"/>
+      <rect x="144" y="360" width="736" height="440" rx="28" fill="#000" fill-opacity="0.14"/>
+      <path d="M144 400 a28 28 0 0 1 28 -28 H571 V358 a26 26 0 0 1 26 -26 H685 a26 26 0 0 1 26 26 V372 H852 a28 28 0 0 1 28 28 V800 H144 Z" fill="#30D158"/>
+      <rect x="144" y="384" width="736" height="416" rx="28" fill="#000" fill-opacity="0.14"/>
+      <path d="M144 424 a28 28 0 0 1 28 -28 H704 V382 a26 26 0 0 1 26 -26 H818 a26 26 0 0 1 26 26 V396 H852 a28 28 0 0 1 28 28 V800 H144 Z" fill="#0A84FF"/>
+      <rect x="112" y="418" width="800" height="442" rx="48" fill="#3C2300" fill-opacity="0.28"/>
+      <rect x="112" y="430" width="800" height="430" rx="48" fill="#F5D9A2"/>
+    </g>
+  </g>
+</svg>

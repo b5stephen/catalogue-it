@@ -31,7 +31,8 @@ final class SelectModeTests: XCTestCase {
 
         app.buttons["selectionDeleteButton"].tap()
         XCTAssertTrue(app.staticTexts["Delete 1 Item?"].waitForExistence(timeout: 3), "Delete should ask first")
-        app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
+        // The toolbar button is labelled Delete too, and its order against the dialog's varies by OS.
+        app.buttons.matching(NSPredicate(format: "label == 'Delete' AND identifier != 'selectionDeleteButton'")).firstMatch.tap()
 
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The item should leave the list")
         XCTAssertFalse(app.buttons["selectAllButton"].exists, "Select mode should end")

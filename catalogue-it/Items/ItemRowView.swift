@@ -62,6 +62,7 @@ struct ItemRowView: View {
                 ItemThumbnailView(key: ThumbnailKey(item: item))
                     .frame(width: AppConstants.ThumbnailSize.list, height: AppConstants.ThumbnailSize.list)
                     .clipShape(.rect(cornerRadius: AppConstants.ItemCard.thumbnailCornerRadius, style: .continuous))
+                    .accessibilityHidden(true)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -96,6 +97,8 @@ struct ItemRowView: View {
                 FieldChipView(text: chip.label, tint: chip.tint)
             }
         }
+        // A container, so the identifier names the row rather than spreading to each child.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("item-\(primaryValue)")
     }
 }

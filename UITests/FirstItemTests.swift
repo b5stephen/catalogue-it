@@ -36,11 +36,12 @@ final class FirstItemTests: XCTestCase {
         let row = app.staticTexts["Fresh"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        XCTAssertTrue(app.staticTexts["No Items Yet"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.staticTexts["Add Your First Item"].waitForExistence(timeout: 3),
                       "A new catalogue should open on its empty state")
 
-        // Add an item with only the Name field filled.
-        app.buttons["Add Item"].tap()
+        // Add an item with only the Name field filled. The toolbar and the empty state both
+        // have an Add Item button, and either opens the same sheet.
+        app.buttons["Add Item"].firstMatch.tap()
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         field.tap()

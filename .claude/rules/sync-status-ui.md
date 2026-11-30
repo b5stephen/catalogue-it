@@ -35,9 +35,10 @@ preserving:
 `CKError.partialFailure` (code 2) is a container, not a cause — the per-record errors are in
 `userInfo[CKPartialErrorsByItemIDKey]`. `SyncDiagnostics` unwraps them, buckets them by
 (code, record type), scrapes the `CD_…` field names out of the server messages, and keeps a
-rolling record that survives a relaunch. `SyncDiagnosticsView` renders it for screenshotting,
-because a screenshot is the only payload TestFlight feedback carries — there is no API to
-attach anything else. Two rules for anything added there:
+rolling record that survives a relaunch. Tapping a surfaced failure in the status bar opens
+`SyncDiagnosticsView`: a plain explanation of the `SyncProblem` and its searchable error code
+first, then the report folded under "Technical Details", which the user can copy or email to
+help@etched.dev. Two rules for anything added there:
 
 - Log at `.notice` or above with `privacy: .public`. `.debug` entries are memory-only and can
   never be recovered from a tester's device, and interpolations are redacted by default.

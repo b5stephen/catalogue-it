@@ -243,6 +243,9 @@ nonisolated extension SyncFailureReport {
 // MARK: - CKError Naming
 
 nonisolated extension CKError.Code {
+    /// e.g. "CKError.serverRejectedRequest (15)": both halves are what forums and Apple's docs use.
+    var searchableName: String { "CKError.\(diagnosticName) (\(rawValue))" }
+
     /// So a screenshot reads as English rather than "error 2".
     var diagnosticName: String {
         switch self {

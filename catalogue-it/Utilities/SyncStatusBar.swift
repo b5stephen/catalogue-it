@@ -78,5 +78,5 @@ struct SyncStatusBar: View {
 }
 
 #Preview("Failed") {
-    SyncStatusBar(status: .failed(message: "Your iCloud storage is full."), onShowError: {})
+    SyncStatusBar(status: .failed(.storageFull), onShowError: {})
 }

@@ -9,6 +9,39 @@ import Foundation
 import SwiftData
 import os
 
+// MARK: - Sync Problem
+
+/// A failure the user can act on or should report; everything else is never surfaced.
+nonisolated enum SyncProblem: Hashable, Identifiable, Sendable {
+    case storageFull
+    /// A permanent server rejection: stuck until a fix ships, so the user can only report it.
+    case rejected(code: CKError.Code)
+    case other(description: String, code: String)
+
+    var id: Self { self }
+
+    /// Shown and copyable, so it's in a form worth pasting into a web search.
+    var errorCode: String {
+        switch self {
+        case .storageFull: CKError.Code.quotaExceeded.searchableName
+        case .rejected(let code): code.searchableName
+        case .other(_, let code): code
+        }
+    }
+
+    /// Also recorded in `SyncFailureReport`, so the diagnostics say what the user was shown.
+    var summary: String {
+        switch self {
+        case .storageFull:
+            String(localized: "Your iCloud storage is full, so new changes can't be uploaded.")
+        case .rejected:
+            String(localized: "iCloud rejected some of your changes, so they won't upload.")
+        case .other(let description, _):
+            description
+        }
+    }
+}
+
 // MARK: - CloudKit Sync Monitor
 
 /// Read from `NSPersistentCloudKitContainer.eventChangedNotification` with `object: nil`,
@@ -31,7 +64,7 @@ final class CloudKitSyncMonitor {
         case idle
         /// `newItemCount` is zero for the routine incremental import every launch performs.
         case syncing(direction: Direction, newItemCount: Int)
-        case failed(message: String)
+        case failed(SyncProblem)
     }
 
     private(set) var status: Status = .idle
@@ -105,7 +138,7 @@ final class CloudKitSyncMonitor {
             let direction: Direction = (event.type == .export) ? .upload : .download
             let finished = event.endDate != nil
             let failure = event.succeeded ? nil : event.error
-            let message = Self.userFacingMessage(for: failure)
+            let problem = Self.problem(for: failure)
 
             // `.notice` and public: `.debug` entries are memory-only and can't be recovered from a
             // tester's device, and interpolations are otherwise redacted.
@@ -120,13 +153,13 @@ final class CloudKitSyncMonitor {
                     SyncFailureReport(
                         error: failure,
                         eventType: Self.eventTypeName(event.type),
-                        userFacingMessage: message
+                        userFacingMessage: problem?.summary
                     )
                 )
             }
 
             Task { @MainActor in
-                Self.shared.handle(id: id, direction: direction, finished: finished, failure: message)
+                Self.shared.handle(id: id, direction: direction, finished: finished, failure: problem)
             }
         }
     }
@@ -146,7 +179,7 @@ final class CloudKitSyncMonitor {
         }
     }
 
-    private func handle(id: UUID, direction: Direction, finished: Bool, failure: String?) {
+    private func handle(id: UUID, direction: Direction, finished: Bool, failure: SyncProblem?) {
         guard accountAvailable else { return }
 
         if let failure {
@@ -154,8 +187,8 @@ final class CloudKitSyncMonitor {
             inFlightDownloads.removeAll()
             inFlightUploads.removeAll()
             endRun()
-            status = .failed(message: failure)
-            Self.logger.error("CloudKit sync failed: \(failure, privacy: .public)")
+            status = .failed(failure)
+            Self.logger.error("CloudKit sync failed: \(failure.summary, privacy: .public)")
             return
         }
 
@@ -243,7 +276,7 @@ final class CloudKitSyncMonitor {
     /// `nil` for conditions that aren't the user's to fix, including being signed out of iCloud,
     /// which is a choice. Classifies the *unwrapped* errors: `CKError.partialFailure` matches
     /// nothing itself, and quota, network and throttling errors nearly always arrive wrapped.
-    nonisolated private static func userFacingMessage(for error: Error?) -> String? {
+    nonisolated private static func problem(for error: Error?) -> SyncProblem? {
         guard let error else { return nil }
         let nsError = error as NSError
 
@@ -251,11 +284,11 @@ final class CloudKitSyncMonitor {
         if nsError.domain == NSCocoaErrorDomain && nsError.code == 134400 { return nil }
 
         let codes = ckErrorCodes(in: error)
-        guard !codes.isEmpty else { return error.localizedDescription }
-
-        if codes.contains(.quotaExceeded) {
-            return String(localized: "Your iCloud storage is full, so new changes can't be uploaded.")
+        guard !codes.isEmpty else {
+            return .other(description: error.localizedDescription, code: "\(nsError.domain) \(nsError.code)")
         }
+
+        if codes.contains(.quotaExceeded) { return .storageFull }
 
         // Permanent rejections: a stuck sync the user can't fix but can report. Ordered, not a
         // Set, so the code named in the message is the same on every launch.
@@ -264,9 +297,7 @@ final class CloudKitSyncMonitor {
             .constraintViolation, .referenceViolation, .incompatibleVersion,
         ]
         if let stuck = permanent.first(where: codes.contains) {
-            return String(
-                localized: "Some changes were rejected by iCloud and won't upload (\(stuck.diagnosticName)). Tap for details you can send with beta feedback."
-            )
+            return .rejected(code: stuck)
         }
 
         // The rest are the user's choice or self-resolving.
@@ -279,7 +310,9 @@ final class CloudKitSyncMonitor {
         ]
         if codes.allSatisfy(benign.contains) { return nil }
 
-        return error.localizedDescription
+        // Lowest first, so the code shown is the same on every launch.
+        let shown = codes.subtracting(benign).min { $0.rawValue < $1.rawValue } ?? .internalError
+        return .other(description: error.localizedDescription, code: shown.searchableName)
     }
 
     /// The outer error's code plus each per-record one in `CKPartialErrorsByItemIDKey`.

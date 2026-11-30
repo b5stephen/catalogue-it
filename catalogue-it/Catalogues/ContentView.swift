@@ -16,8 +16,6 @@ struct ContentView: View {
     private var catalogues: [Catalogue]
     @State private var showingAddCatalogue = false
     @State private var importRequest: ImportRequest?
-    @State private var showingSyncDiagnostics = false
-    @State private var isBeta = false
     @State private var importProgress: (current: Int, total: Int)?
 #if os(macOS)
     @State private var selectedCatalogue: Catalogue?
@@ -268,20 +266,8 @@ struct ContentView: View {
                 onLoadTestData: { showingSeedSheet = true },
                 onRecalculateSortKeys: { recalculateAllSortKeys() },
                 onValidateCloudKitSchema: { runSchemaInitializer(dryRun: true) },
-                onInitializeCloudKitSchema: { runSchemaInitializer(dryRun: false) },
-                onShowSyncDiagnostics: { showingSyncDiagnostics = true }
+                onInitializeCloudKitSchema: { runSchemaInitializer(dryRun: false) }
             )
-#else
-            // The hammer menu that holds this is DEBUG-only, and a silent failure shows no status bar
-            // to tap. App Store builds show nothing.
-            if isBeta {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Sync Diagnostics", systemImage: "stethoscope") {
-                        showingSyncDiagnostics = true
-                    }
-                }
-                .overflowsFirst()
-            }
 #endif
         }
         .sheet(isPresented: $showingAddCatalogue) {
@@ -290,10 +276,6 @@ struct ContentView: View {
                 existingColorHexes: catalogues.map(\.colorHex)
             )
         }
-        .sheet(isPresented: $showingSyncDiagnostics) {
-            SyncDiagnosticsView()
-        }
-        .task { isBeta = await BuildEnvironment.isBeta() }
         .sheet(item: $catalogueToEdit) { catalogue in
             AddEditCatalogueView(catalogue: catalogue, nextPriority: catalogues.count)
         }

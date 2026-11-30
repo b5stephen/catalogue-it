@@ -11,7 +11,6 @@ struct DebugToolbarItem: ToolbarContent {
     var onRecalculateSortKeys: () -> Void
     var onValidateCloudKitSchema: () -> Void
     var onInitializeCloudKitSchema: () -> Void
-    var onShowSyncDiagnostics: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
@@ -28,11 +27,6 @@ struct DebugToolbarItem: ToolbarContent {
                 }
                 Button("Push CloudKit Schema (Dev)", systemImage: "icloud.and.arrow.up") {
                     onInitializeCloudKitSchema()
-                }
-                // Here rather than its own slot: four trailing items overflow on phone widths. TestFlight
-                // builds, which have no hammer menu, get a standalone button — see ContentView.
-                Button("Sync Diagnostics", systemImage: "stethoscope") {
-                    onShowSyncDiagnostics()
                 }
             } label: {
                 Label("Developer", systemImage: "hammer")

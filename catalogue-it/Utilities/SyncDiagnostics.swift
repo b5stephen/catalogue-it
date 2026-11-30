@@ -5,7 +5,6 @@
 
 import CloudKit
 import Foundation
-import StoreKit
 import Synchronization
 import os
 
@@ -45,17 +44,6 @@ nonisolated struct SyncFailureReport: Codable, Identifiable, Equatable, Sendable
 // MARK: - Build Environment
 
 nonisolated enum BuildEnvironment {
-
-    /// TestFlight runs against StoreKit's sandbox. Debug builds count as beta. Anything short of a
-    /// verified sandbox transaction counts as not beta: being wrong only shows or hides a button.
-    static func isBeta() async -> Bool {
-        #if DEBUG
-        return true
-        #else
-        guard case .verified(let transaction) = try? await AppTransaction.shared else { return false }
-        return transaction.environment == .sandbox
-        #endif
-    }
 
     /// Inferred — no API reports the mirroring environment — and labelled so wherever shown.
     static var cloudKitEnvironment: String {

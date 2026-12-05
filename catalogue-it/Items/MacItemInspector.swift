@@ -6,6 +6,7 @@
 #if os(macOS)
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 // MARK: - Mac Item Inspector
 
@@ -20,6 +21,8 @@ struct MacItemInspector: View {
     let bulkActions: MacBulkEditActions
     let onAppendNotes: (String) -> Void
     let onAddPhotos: ([Data]) -> Void
+    /// Opens the window's photo picker, which adds to whatever is selected.
+    let onChoosePhotos: () -> Void
 
     var body: some View {
         switch count {
@@ -31,13 +34,13 @@ struct MacItemInspector: View {
             )
         case 1:
             if let item = items.first {
-                MacSingleItemInspector(catalogue: catalogue, item: item)
+                MacSingleItemInspector(catalogue: catalogue, item: item, onChoosePhotos: onChoosePhotos)
                     .id(item.persistentModelID)
             }
         default:
             MacMultiItemInspector(
                 catalogue: catalogue, items: items, count: count, isAllMatching: isAllMatching, actions: bulkActions,
-                onAppendNotes: onAppendNotes, onAddPhotos: onAddPhotos)
+                onAppendNotes: onAppendNotes, onAddPhotos: onAddPhotos, onChoosePhotos: onChoosePhotos)
         }
     }
 }
@@ -47,6 +50,7 @@ struct MacItemInspector: View {
 private struct MacSingleItemInspector: View {
     let catalogue: Catalogue
     let item: CatalogueItem
+    let onChoosePhotos: () -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
@@ -56,7 +60,8 @@ private struct MacSingleItemInspector: View {
     @State private var notes = ""
     @State private var notesBaseline = ""
     @State private var isDropTargeted = false
-    @State private var photoIndex = 0
+    @State private var shownPhotoID: PersistentIdentifier?
+    @State private var photoPendingRemoval: PersistentIdentifier?
     @FocusState private var focus: InspectorFocus?
 
     private enum InspectorFocus: Hashable {
@@ -129,13 +134,17 @@ private struct MacSingleItemInspector: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .dropDestination(for: ImportedPhoto.self) { photos, _ in
-            let images = photos.map(\.data)
+        // Providers rather than `dropDestination`, to turn away a photo dragged out of an
+        // inspector, which would otherwise come back as a copy.
+        .onDrop(of: [.image], isTargeted: $isDropTargeted) { providers in
+            guard !MacPhotoDrag.isFromInspector(providers) else { return false }
             Task {
+                let images = await MacPhotoDrag.images(in: providers)
+                guard !images.isEmpty else { return }
                 _ = try? await ItemCreationService.appendPhotos(images, to: item, in: catalogue, context: modelContext)
             }
-            return !images.isEmpty
-        } isTargeted: { isDropTargeted = $0 }
+            return true
+        }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -143,6 +152,17 @@ private struct MacSingleItemInspector: View {
                     .padding(6)
                     .allowsHitTesting(false)
             }
+        }
+        .confirmationDialog("Remove this photo?", isPresented: Binding(
+            get: { photoPendingRemoval != nil },
+            set: { if !$0 { photoPendingRemoval = nil } }
+        )) {
+            Button("Remove Photo", role: .destructive) {
+                guard let id = photoPendingRemoval else { return }
+                arrangePhotos(sortedPhotos.map(\.persistentModelID).filter { $0 != id })
+            }
+        } message: {
+            Text("It's removed from this item on all your devices. This can't be undone.")
         }
         .task(id: reloadKey) { reload() }
         .onChange(of: focus) { old, _ in
@@ -160,38 +180,105 @@ private struct MacSingleItemInspector: View {
 
     // MARK: Header
 
-    /// The photo large, the others as a filmstrip to pick from, then the name as the heading.
+    private var sortedPhotos: [ItemPhoto] {
+        item.photos.sorted { $0.priority < $1.priority }
+    }
+
+    /// The photo large, then a filmstrip to pick, reorder and add photos, then the name as
+    /// the heading.
     @ViewBuilder
     private var header: some View {
-        let photos = item.photos.sorted { $0.priority < $1.priority }
+        let photos = sortedPhotos
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 if photos.isEmpty {
-                    Label("Drop photos here", systemImage: "photo.badge.plus")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 72)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10, style: .continuous))
+                    MacAddPhotosArea(action: onChoosePhotos)
                 } else {
-                    let index = min(photoIndex, photos.count - 1)
-                    MacInspectorHero(photo: photos[index])
-                    if photos.count > 1 {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 6) {
-                                ForEach(Array(photos.enumerated()), id: \.element.id) { offset, photo in
-                                    Button { photoIndex = offset } label: {
-                                        MacInspectorThumb(photo: photo, isSelected: offset == index)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .scrollIndicators(.never)
-                    }
+                    let index = photos.firstIndex { $0.persistentModelID == shownPhotoID } ?? 0
+                    let shown = photos[index]
+                    MacInspectorHero(photo: shown)
+                        .onDrag { dragProvider(for: shown, at: index, of: photos.count) }
+                        .contextMenu { photoMenu(shown, at: index, in: photos) }
+                    filmstrip(photos, shown: index)
                 }
                 titleView
             }
             .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        }
+    }
+
+    private func filmstrip(_ photos: [ItemPhoto], shown: Int) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { offset, photo in
+                    let id = photo.persistentModelID
+                    Button { shownPhotoID = id } label: {
+                        MacInspectorThumb(photo: photo, isSelected: offset == shown)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { photoMenu(photo, at: offset, in: photos) }
+                    .onDrag { dragProvider(for: photo, at: offset, of: photos.count) }
+                    .onDrop(of: [.cataloguePhoto], isTargeted: nil) { providers in
+                        Task {
+                            guard let moved = await MacPhotoDrag.photoID(in: providers) else { return }
+                            movePhoto(moved, to: id)
+                        }
+                        return true
+                    }
+                }
+                Button(action: onChoosePhotos) {
+                    Image(systemName: "plus")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 36)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(.quaternary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        )
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Add Photos… (⌥⌘P)")
+                .accessibilityLabel("Add Photos")
+            }
+        }
+        .scrollIndicators(.never)
+    }
+
+    @ViewBuilder
+    private func photoMenu(_ photo: ItemPhoto, at index: Int, in photos: [ItemPhoto]) -> some View {
+        let id = photo.persistentModelID
+        Button("Make Cover Photo", systemImage: "photo") {
+            arrangePhotos([id] + photos.map(\.persistentModelID).filter { $0 != id })
+        }
+        .disabled(index == 0)
+        Button("Add Photos…", systemImage: "photo.badge.plus", action: onChoosePhotos)
+        Divider()
+        Button("Remove Photo…", systemImage: "trash", role: .destructive) { photoPendingRemoval = id }
+    }
+
+    private func dragProvider(for photo: ItemPhoto, at index: Int, of count: Int) -> NSItemProvider {
+        let title = titleField.map { item.displayValue(for: $0) } ?? ""
+        let base = title.isEmpty ? String(localized: "Photo") : title
+        return MacPhotoDrag.provider(
+            imageData: photo.imageData,
+            photoID: photo.persistentModelID,
+            fileName: count > 1 ? "\(base) \(index + 1)" : base
+        )
+    }
+
+    /// Takes the place of `target`, as a drop in the filmstrip reads.
+    private func movePhoto(_ moved: PersistentIdentifier, to target: PersistentIdentifier) {
+        var order = sortedPhotos.map(\.persistentModelID)
+        guard moved != target, let from = order.firstIndex(of: moved), let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(moved, at: to)
+        arrangePhotos(order)
+    }
+
+    private func arrangePhotos(_ order: [PersistentIdentifier]) {
+        Task {
+            _ = try? await ItemCreationService.arrangePhotos(order, of: item, in: catalogue, context: modelContext)
         }
     }
 
@@ -354,6 +441,34 @@ private struct MacInspectorHero: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
         .accessibilityLabel(photo.caption ?? String(localized: "Photo"))
+    }
+}
+
+/// Shown in place of the photo while the item has none.
+private struct MacAddPhotosArea: View {
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: "photo.badge.plus")
+                    .font(.title2)
+                    .padding(.bottom, 2)
+                Text("Add Photos")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+                Text("or drop them here")
+                    .font(.caption)
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 128)
+            .background(.tint.opacity(0.06), in: shape)
+            .overlay(shape.strokeBorder(.tint.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help("Add Photos… (⌥⌘P)")
     }
 }
 

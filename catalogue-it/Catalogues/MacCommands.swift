@@ -19,6 +19,8 @@ struct MacWorkspaceActions {
     /// `nil` with nothing selected.
     var toggleQuickLook: (() -> Void)?
     var openInWindow: (() -> Void)?
+    /// `nil` with nothing selected.
+    var addPhotos: (() -> Void)?
     var isInspectorShown: Bool
     var toggleInspector: () -> Void
     var showColumns: () -> Void
@@ -116,6 +118,9 @@ struct MacWorkspaceCommands: Commands {
             Button("Open in New Window") { workspace?.openInWindow?() }
                 .keyboardShortcut("o")
                 .disabled(workspace?.openInWindow == nil)
+            Button("Add Photos…") { workspace?.addPhotos?() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(workspace?.addPhotos == nil)
             Divider()
             if let bulkEdit = workspace?.bulkEdit {
                 MacBulkEditMenu(actions: bulkEdit)

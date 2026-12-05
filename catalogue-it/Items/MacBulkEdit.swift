@@ -299,10 +299,10 @@ struct MacMultiItemInspector: View {
     let actions: MacBulkEditActions
     let onAppendNotes: (String) -> Void
     let onAddPhotos: ([Data]) -> Void
+    let onChoosePhotos: () -> Void
 
     @State private var editing: FieldDefinition?
     @State private var noteText = ""
-    @State private var showingPhotoImporter = false
     @State private var isDropTargeted = false
 
     private var rowFields: [FieldDefinition] {
@@ -375,7 +375,7 @@ struct MacMultiItemInspector: View {
             }
 
             Section {
-                Button("Add Photos to All…", systemImage: "photo.badge.plus") { showingPhotoImporter = true }
+                Button("Add Photos to All…", systemImage: "photo.badge.plus") { onChoosePhotos() }
                     .buttonStyle(.borderless)
                 Text("Or drop photos here. They go after each item's own.")
                     .font(.callout)
@@ -384,15 +384,6 @@ struct MacMultiItemInspector: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .fileImporter(isPresented: $showingPhotoImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            let images = urls.compactMap { url -> Data? in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: url)
-            }
-            if !images.isEmpty { onAddPhotos(images) }
-        }
         .dropDestination(for: ImportedPhoto.self) { photos, _ in
             let images = photos.map(\.data)
             if !images.isEmpty { onAddPhotos(images) }

@@ -229,4 +229,47 @@ struct ItemCreationServiceTests {
         #expect(!wrote)
         #expect(item.modifiedDate == before)
     }
+
+    // MARK: Arranging photos
+
+    @Test func arrangingReordersAndKeepsEachPhotoRecord() async throws {
+        let fixture = try makeFixture()
+        let item = try makeItem(fixture, title: "Alien", photos: [try pngData(red: 0.1), try pngData(red: 0.2), try pngData(red: 0.3)])
+        let ids = item.photos.sorted { $0.priority < $1.priority }.map(\.persistentModelID)
+
+        let wrote = try await ItemCreationService.arrangePhotos(
+            [ids[2], ids[0], ids[1]], of: item, in: fixture.catalogue, context: fixture.context)
+
+        #expect(wrote)
+        let photos = item.photos.sorted { $0.priority < $1.priority }
+        #expect(photos.map(\.persistentModelID) == [ids[2], ids[0], ids[1]])
+        #expect(photos.map(\.priority) == [0, 1, 2])
+    }
+
+    @Test func aPhotoLeftOutIsRemoved() async throws {
+        let fixture = try makeFixture()
+        let item = try makeItem(fixture, title: "Alien", photos: [try pngData(red: 0.1), try pngData(red: 0.2)])
+        let ids = item.photos.sorted { $0.priority < $1.priority }.map(\.persistentModelID)
+        let before = item.modifiedDate
+
+        let wrote = try await ItemCreationService.arrangePhotos([ids[1]], of: item, in: fixture.catalogue, context: fixture.context)
+
+        #expect(wrote)
+        #expect(item.photos.map(\.persistentModelID) == [ids[1]])
+        #expect(item.photos.first?.priority == 0)
+        #expect(try fixture.context.fetchCount(FetchDescriptor<ItemPhoto>()) == 1)
+        #expect(item.modifiedDate > before)
+    }
+
+    @Test func theSameOrderWritesNothing() async throws {
+        let fixture = try makeFixture()
+        let item = try makeItem(fixture, title: "Alien", photos: [try pngData(red: 0.1), try pngData(red: 0.2)])
+        let ids = item.photos.sorted { $0.priority < $1.priority }.map(\.persistentModelID)
+        let before = item.modifiedDate
+
+        let wrote = try await ItemCreationService.arrangePhotos(ids, of: item, in: fixture.catalogue, context: fixture.context)
+
+        #expect(!wrote)
+        #expect(item.modifiedDate == before)
+    }
 }

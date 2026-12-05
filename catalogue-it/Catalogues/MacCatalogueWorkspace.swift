@@ -50,6 +50,7 @@ struct MacCatalogueWorkspace: View {
     @State private var selectsAllMatching = false
     @State private var setFieldRequest: MacSetFieldRequest?
     @State private var showingFindReplace = false
+    @State private var showingPhotoImporter = false
 
     init(catalogue: Catalogue) {
         self.catalogue = catalogue
@@ -120,7 +121,8 @@ struct MacCatalogueWorkspace: View {
                     isAllMatching: selectsAllMatching,
                     bulkActions: bulkEditActions(for: selection),
                     onAppendNotes: { appendNotes($0, to: selection) },
-                    onAddPhotos: { addPhotos($0, to: selection) }
+                    onAddPhotos: { addPhotos($0, to: selection) },
+                    onChoosePhotos: { showingPhotoImporter = true }
                 )
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
@@ -200,6 +202,15 @@ struct MacCatalogueWorkspace: View {
                 }
             }
             .sheet(isPresented: $showingFindReplace) { findReplaceSheet }
+            .fileImporter(isPresented: $showingPhotoImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                let images = urls.compactMap { url -> Data? in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try? Data(contentsOf: url)
+                }
+                if !images.isEmpty { addPhotos(images, to: selection) }
+            }
     }
 
     /// Split from `body` to keep each modifier chain within the type-checker's budget.
@@ -367,6 +378,7 @@ struct MacCatalogueWorkspace: View {
             setViewMode: { catalogue.macViewMode = $0 },
             toggleQuickLook: selection.isEmpty ? nil : { togglePreview() },
             openInWindow: selection.isEmpty ? nil : { openInWindows(selection) },
+            addPhotos: selection.isEmpty ? nil : { showingPhotoImporter = true },
             isInspectorShown: showingInspector,
             toggleInspector: { withAnimation { showingInspector.toggle() } },
             showColumns: { showingColumns = true },

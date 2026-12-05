@@ -249,6 +249,56 @@ enum ItemCreationService {
         return outcome.photosChanged
     }
 
+    /// Keeps the photos named in `order`, in that order; any other photo of the item is
+    /// deleted. Not undoable, as removing a photo is a hard delete.
+    @discardableResult
+    static func arrangePhotos(
+        _ order: [PersistentIdentifier],
+        of item: CatalogueItem,
+        in catalogue: Catalogue,
+        context: ModelContext,
+        now: Date = .now
+    ) async throws -> Bool {
+        let fields = catalogue.sortedFieldDefinitions.map { FieldValueDraft(item: item, definition: $0) }
+        let stored = item.photos
+            .sorted { $0.priority < $1.priority }
+            .enumerated()
+            .map { index, photo in
+                PhotoDraft(imageData: photo.imageData, caption: photo.caption ?? "", priority: index,
+                           existingPhotoID: photo.persistentModelID)
+            }
+        let storedByID = Dictionary(stored.compactMap { draft in draft.existingPhotoID.map { ($0, draft) } },
+                                    uniquingKeysWith: { first, _ in first })
+        let photos = order.compactMap { storedByID[$0] }.enumerated().map { index, draft in
+            var draft = draft
+            draft.priority = index
+            return draft
+        }
+        guard photos.map(\.existingPhotoID) != stored.map(\.existingPhotoID) else { return false }
+
+        // Evicted before the save, whose `modifiedDate` bump makes thumbnails reload.
+        let itemID = item.persistentModelID
+        let coverChanged = photos.first?.existingPhotoID != stored.first?.existingPhotoID
+        if coverChanged { await ImageCache.shared.removeImage(for: "cover_\(itemID)") }
+        let notes = item.notes ?? ""
+        let outcome = try context.withUndoRegistrationSuspended {
+            try ItemSaveService.save(
+                existing: item, in: catalogue, notes: notes,
+                fieldDrafts: fields, photoDrafts: photos,
+                baseline: EditBaseline(fieldDrafts: fields, photoDrafts: stored, notes: notes),
+                context: context, now: now
+            )
+        }
+        if coverChanged, outcome.photosChanged {
+            if let data = outcome.coverThumbnailData {
+                ThumbnailLoader.writeThumbnailToCache(data, for: itemID)
+            } else if let url = ThumbnailLoader.thumbnailCacheURL(for: itemID) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        return outcome.photosChanged
+    }
+
     // MARK: Covers
 
     /// The cover lives in the file cache, not the model; written once the item has its

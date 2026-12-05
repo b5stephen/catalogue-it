@@ -18,6 +18,16 @@
 				<string>public.data</string>
 			</array>
 		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.etched.catalogue-it.photo</string>
+			<key>UTTypeDescription</key>
+			<string>Catalogue-It Photo</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

@@ -53,6 +53,7 @@ struct MacWorkspaceCommands: Commands {
     @FocusedValue(\.macWorkspace) private var workspace
     @FocusedValue(\.macNewCatalogue) private var newCatalogue
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(MacItemTable.groupHeadersKey) private var showsGroupHeaders = false
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -92,6 +93,9 @@ struct MacWorkspaceCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(workspace == nil)
+            Toggle("Show Group Headers", isOn: $showsGroupHeaders)
+                .keyboardShortcut("g", modifiers: [.command, .control])
+                .disabled(workspace?.viewMode != .table)
             Button("Columns…") { workspace?.showColumns() }
                 .disabled(workspace == nil)
             Divider()

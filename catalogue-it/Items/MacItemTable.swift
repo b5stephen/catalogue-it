@@ -24,6 +24,10 @@ struct MacItemTable: View {
     @Environment(\.macRecentlyAdded) private var recentlyAdded
     @State private var customization = TableColumnCustomization<MacItemRow>()
     @State private var hasLoadedCustomization = false
+    @AppStorage(MacItemTable.groupHeadersKey) private var showsGroupHeaders = false
+
+    /// Per Mac, for every catalogue: a reading preference rather than part of the catalogue.
+    static let groupHeadersKey = "mac.groupHeaders"
 
     static let customizationKeyPrefix = "macTableColumns."
 
@@ -72,9 +76,22 @@ struct MacItemTable: View {
                 .alignment(column.tableAlignment)
             }
         } rows: {
-            ForEach(rows) { row in
-                TableRow(row)
-                    .draggable(MacItemDrag(row: row.id, selection: selection))
+            if showsGroupHeaders,
+               let column = catalogue.macColumns.first(where: { $0.sortKey == catalogue.sortFieldKey }),
+               let groups = MacItemRowGroup.groups(rows, by: column) {
+                ForEach(groups) { group in
+                    Section(group.title) {
+                        ForEach(group.rows) { row in
+                            TableRow(row)
+                                .draggable(MacItemDrag(row: row.id, selection: selection))
+                        }
+                    }
+                }
+            } else {
+                ForEach(rows) { row in
+                    TableRow(row)
+                        .draggable(MacItemDrag(row: row.id, selection: selection))
+                }
             }
         }
         .tableStyle(.inset)

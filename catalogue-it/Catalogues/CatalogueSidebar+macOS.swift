@@ -18,6 +18,10 @@ struct MacCatalogueSidebar: View {
     let onDelete: (Catalogue) -> Void
     let onMove: (IndexSet, Int) -> Void
 
+    /// Spring-loading, as in Finder: a drag held over a catalogue opens it, so the rows can be
+    /// dropped in its table instead.
+    @State private var springTask: Task<Void, Never>?
+
     var body: some View {
         List(selection: $selectedCatalogue) {
             Section("Catalogues") {
@@ -25,7 +29,16 @@ struct MacCatalogueSidebar: View {
                     MacSidebarRow(catalogue: catalogue)
                         .tag(catalogue)
                         .dropDestination(for: MacItemDrag.self) { drags, _ in
-                            copy(drags.flatMap(\.ids), to: catalogue)
+                            springTask?.cancel()
+                            return copy(drags.flatMap(\.ids), to: catalogue)
+                        } isTargeted: { targeted in
+                            springTask?.cancel()
+                            guard targeted, catalogue != selectedCatalogue else { return }
+                            springTask = Task {
+                                try? await Task.sleep(for: .milliseconds(900))
+                                guard !Task.isCancelled else { return }
+                                selectedCatalogue = catalogue
+                            }
                         }
                         .contextMenu {
                             Button("Edit Catalogue…", systemImage: "pencil") { onEdit(catalogue) }
@@ -40,12 +53,12 @@ struct MacCatalogueSidebar: View {
         .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
     }
 
-    /// Items dropped on their own catalogue are skipped: a copy there is Duplicate's job.
-    private func copy(_ ids: [PersistentIdentifier], to target: Catalogue) {
+    /// Items dropped on their own catalogue are refused: a copy there is Duplicate's job.
+    private func copy(_ ids: [PersistentIdentifier], to target: Catalogue) -> Bool {
         let sources = ids.compactMap { modelContext.model(for: $0) as? CatalogueItem }
             .filter { $0.deletedDate == nil && $0.catalogue != nil && $0.catalogue != target }
-        guard !sources.isEmpty else { return }
-        _ = try? ItemCreationService.copy(sources, to: target, context: modelContext, undoManager: undoManager)
+        guard !sources.isEmpty else { return false }
+        return (try? ItemCreationService.copy(sources, to: target, context: modelContext, undoManager: undoManager)) != nil
     }
 }
 

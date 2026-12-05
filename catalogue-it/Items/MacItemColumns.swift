@@ -94,6 +94,59 @@ struct MacItemColumn: Identifiable, Hashable {
     }
 }
 
+// MARK: - Group Headers
+
+extension MacItemColumn {
+    /// The header an item falls under when the table groups by this column; `nil` for numbers,
+    /// whose values rarely fall into useful runs.
+    func groupTitle(for item: CatalogueItem) -> String? {
+        switch kind {
+        case .dateAdded:
+            return item.createdDate.formatted(.dateTime.year())
+        case .field(let definition):
+            switch definition.fieldType {
+            case .number:
+                return nil
+            case .boolean:
+                return item.isOn(definition) ? definition.name : String(localized: "Not \(definition.name)")
+            case .optionList:
+                let value = item.displayValue(for: definition)
+                return value.isEmpty ? String(localized: "No \(definition.name)") : value
+            case .date:
+                guard let date = item.value(for: definition)?.dateValue else {
+                    return String(localized: "No \(definition.name)")
+                }
+                return date.formatted(.dateTime.year())
+            case .text:
+                let text = item.displayValue(for: definition).trimmingCharacters(in: .whitespaces)
+                guard let first = text.first else { return String(localized: "No \(definition.name)") }
+                let letter = String(first).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).uppercased()
+                return first.isLetter ? letter : "#"
+            }
+        }
+    }
+}
+
+/// A run of rows under one header. The store returns rows sorted, so a group is consecutive.
+struct MacItemRowGroup: Identifiable {
+    let id: Int
+    let title: String
+    var rows: [MacItemRow]
+
+    static func groups(_ rows: [MacItemRow], by column: MacItemColumn) -> [MacItemRowGroup]? {
+        var groups: [MacItemRowGroup] = []
+        for row in rows {
+            guard let title = column.groupTitle(for: row.item) else { return nil }
+            if groups.last?.title == title {
+                groups[groups.count - 1].rows.append(row)
+            } else {
+                groups.append(MacItemRowGroup(id: groups.count, title: title, rows: [row]))
+            }
+        }
+        return groups
+    }
+}
+
 // MARK: - Catalogue Columns
 
 extension Catalogue {

@@ -205,6 +205,10 @@ struct MacCatalogueWorkspace: View {
     /// Split from `body` to keep each modifier chain within the type-checker's budget.
     private var interactiveContent: some View {
         content
+            // Rows from another catalogue, brought here by spring-loading the sidebar.
+            .dropDestination(for: MacItemDrag.self) { drags, _ in
+                copyHere(drags.flatMap(\.ids))
+            }
             .environment(\.macRecentlyAdded, recentlyAdded)
             .onCopyCommand(perform: copySelection)
             .onPasteCommand(of: [.fileURL, .image, .plainText], perform: paste)
@@ -704,6 +708,16 @@ struct MacCatalogueWorkspace: View {
         guard !sources.isEmpty,
               let copies = try? ItemCreationService.duplicate(
                 sources, in: catalogue, context: modelContext, undoManager: undoManager)
+        else { return }
+        select(Set(copies.map(\.persistentModelID)))
+    }
+
+    /// Items already in this catalogue are skipped: dragging within the table copies nothing.
+    private func copyHere(_ ids: [PersistentIdentifier]) {
+        let sources = ids.compactMap { modelContext.model(for: $0) as? CatalogueItem }
+            .filter { $0.deletedDate == nil && $0.catalogue != nil && $0.catalogue != catalogue }
+        guard !sources.isEmpty,
+              let copies = try? ItemCreationService.copy(sources, to: catalogue, context: modelContext, undoManager: undoManager)
         else { return }
         select(Set(copies.map(\.persistentModelID)))
     }

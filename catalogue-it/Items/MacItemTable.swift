@@ -31,7 +31,7 @@ struct MacItemTable: NSViewRepresentable {
     /// Per Mac, for every catalogue: a reading preference rather than part of the catalogue.
     static let groupHeadersKey = "mac.groupHeaders"
 
-    static let customizationKeyPrefix = "macTableColumns."
+    static let customizationKeyPrefix = "macTableColumnWidths."
 
     func makeCoordinator() -> MacTableController { MacTableController() }
 

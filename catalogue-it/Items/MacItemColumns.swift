@@ -69,7 +69,24 @@ struct MacItemColumn: Identifiable, Hashable {
         }
     }
 
-    /// Past this the table scrolls sideways rather than squeezing every column to an ellipsis.
+    /// How far fitting to a narrow window shrinks the column; the table scrolls sideways
+    /// rather than going further.
+    func readableWidth(isFirst: Bool) -> CGFloat {
+        if isFirst { return 180 }
+        switch kind {
+        case .dateAdded: return 96
+        case .field(let definition):
+            switch definition.fieldType {
+            case .text: return 120
+            case .optionList: return 96
+            case .number: return 72
+            case .date: return 96
+            case .boolean: return isIconColumn ? 34 : 76
+            }
+        }
+    }
+
+    /// The narrowest a drag can make the column.
     func minimumWidth(isFirst: Bool) -> CGFloat {
         if isFirst { return 140 }
         if isIconColumn { return 28 }

@@ -84,6 +84,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// An update that arrived mid-edit: a reload would take the editor's cell away.
     var hasDeferredUpdate = false
     private var clipOriginX: CGFloat = 0
+    private var fittedClipWidth: CGFloat = 0
 
     private lazy var contextMenu: NSMenu = {
         let menu = NSMenu()
@@ -113,7 +114,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         tableView.allowsColumnReordering = true
         tableView.allowsColumnResizing = true
         tableView.allowsTypeSelect = true
-        tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        tableView.columnAutoresizingStyle = .noColumnAutoresizing
         tableView.floatsGroupRows = true
         tableView.dataSource = self
         tableView.delegate = self
@@ -125,10 +126,12 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         tableView.headerView?.menu = headerMenu
         scrollView.documentView = tableView
         scrollView.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(clipBoundsChanged(_:)),
-            name: NSView.boundsDidChangeNotification, object: scrollView.contentView
-        )
+        scrollView.contentView.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(clipBoundsChanged(_:)), name: name, object: scrollView.contentView
+            )
+        }
 
         Task { @MainActor [weak tableView] in
             guard let tableView else { return }
@@ -137,9 +140,12 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         return scrollView
     }
 
-    /// Row highlights are shaped to the visible part of the row, so a sideways scroll redraws them.
+    /// Row highlights are shaped to the visible part of the row, so a sideways scroll redraws
+    /// them; a change of visible width refits the columns.
     @objc private func clipBoundsChanged(_ notification: Notification) {
-        guard let clip = notification.object as? NSClipView, clip.bounds.minX != clipOriginX else { return }
+        guard let clip = notification.object as? NSClipView else { return }
+        if clip.bounds.width != fittedClipWidth, config != nil { fitColumns() }
+        guard clip.bounds.minX != clipOriginX else { return }
         clipOriginX = clip.bounds.minX
         tableView.enumerateAvailableRowViews { rowView, _ in rowView.needsDisplay = true }
     }
@@ -160,7 +166,8 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         isApplying = true
         defer { isApplying = false }
         let rebuilt = rebuildColumnsIfNeeded()
-        updateColumns()
+        let shownChanged = updateColumns()
+        if rebuilt || shownChanged { fitColumns() }
         applySort()
         reloadEntries(full: rebuilt)
         applySelection()
@@ -240,7 +247,9 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         return true
     }
 
-    private func updateColumns() {
+    /// Returns whether a column was shown or hidden.
+    private func updateColumns() -> Bool {
+        var shownChanged = false
         for tableColumn in tableView.tableColumns {
             guard let column = columnsByID[tableColumn.identifier.rawValue] else { continue }
             let header = headerTitle(for: column)
@@ -252,8 +261,12 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
                 tableColumn.headerCell.alignment = column.textAlignment
             }
             let hidden = config.hiddenColumns.contains(column.id)
-            if tableColumn.isHidden != hidden { tableColumn.isHidden = hidden }
+            if tableColumn.isHidden != hidden {
+                tableColumn.isHidden = hidden
+                shownChanged = true
+            }
         }
+        return shownChanged
     }
 
     /// A Yes/No column with a flag icon is headed by the icon; the tooltip names it.
@@ -283,12 +296,64 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         return widths
     }
 
-    func tableViewColumnDidResize(_ notification: Notification) {
-        guard !isApplying, config != nil else { return }
-        var widths = savedWidths()
-        for column in tableView.tableColumns where column.identifier.rawValue != Self.photoColumnID {
-            widths[column.identifier.rawValue] = column.width
+    /// Columns start at their ideal widths, shrink evenly toward a readable width when the
+    /// table is narrower, and past that the table scrolls sideways; spare width goes to the
+    /// first column. A width the user dragged is kept. Runs only when the columns or the
+    /// visible width change — never on scroll or paging — so nothing moves under the reader.
+    private func fitColumns() {
+        guard let clipWidth = tableView.enclosingScrollView?.contentView.bounds.width, clipWidth > 0 else { return }
+        fittedClipWidth = clipWidth
+        let columns = tableView.tableColumns.filter { !$0.isHidden }
+        guard let firstColumn = columns.first, let lastColumn = columns.last,
+              let firstIndex = tableView.tableColumns.firstIndex(of: firstColumn),
+              let lastIndex = tableView.tableColumns.firstIndex(of: lastColumn) else { return }
+
+        // Leading and trailing padding plus the spacing between columns.
+        let overhead = tableView.rect(ofColumn: lastIndex).maxX + tableView.rect(ofColumn: firstIndex).minX
+            - columns.reduce(0) { $0 + $1.width }
+        let saved = savedWidths()
+        let firstFieldID = config.columns.first?.id
+        var widths: [CGFloat] = []
+        var floors: [CGFloat] = []
+        for tableColumn in columns {
+            let id = tableColumn.identifier.rawValue
+            if let width = saved[id] {
+                widths.append(max(width, tableColumn.minWidth))
+                floors.append(widths.last!)
+            } else if let column = columnsByID[id] {
+                widths.append(column.idealWidth(isFirst: id == firstFieldID))
+                floors.append(max(column.readableWidth(isFirst: id == firstFieldID), tableColumn.minWidth))
+            } else {
+                widths.append(tableColumn.width)
+                floors.append(tableColumn.width)
+            }
         }
+
+        let available = clipWidth - overhead
+        let total = widths.reduce(0, +)
+        if total > available {
+            let slack = zip(widths, floors).map { max($0 - $1, 0) }
+            let totalSlack = slack.reduce(0, +)
+            if totalSlack > 0 {
+                let shrink = min(total - available, totalSlack)
+                for index in widths.indices { widths[index] -= slack[index] / totalSlack * shrink }
+            }
+        } else if let index = columns.firstIndex(where: { $0.identifier.rawValue == firstFieldID }),
+                  saved[firstFieldID ?? ""] == nil {
+            widths[index] += available - total
+        }
+        for (tableColumn, width) in zip(columns, widths) where tableColumn.width != width.rounded(.down) {
+            tableColumn.width = width.rounded(.down)
+        }
+    }
+
+    /// Only a column the user drags is saved; fitting to the window is not their choice.
+    func tableViewColumnDidResize(_ notification: Notification) {
+        guard !isApplying, config != nil, tableView.headerView?.resizedColumn ?? -1 >= 0,
+              let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+              column.identifier.rawValue != Self.photoColumnID else { return }
+        var widths = savedWidths()
+        widths[column.identifier.rawValue] = column.width
         if let data = try? JSONEncoder().encode(widths) {
             UserDefaults.standard.set(data, forKey: config.widthsKey)
         }
@@ -743,10 +808,11 @@ struct MacTableCellRoot: View {
 
     var body: some View {
         if let selectedTextColor {
+            // Inner environment modifiers win, so the copied environment goes outermost.
             content
                 .foregroundStyle(selectedTextColor)
-                .environment(\.self, environment)
                 .environment(\.backgroundProminence, .increased)
+                .environment(\.self, environment)
         } else {
             content.environment(\.self, environment)
         }
@@ -767,6 +833,7 @@ enum MacTableCellContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .cell(row, column, statusField, showStatusChip, isActive):
             MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: column.alignment)
                 .padding(.horizontal, 4)
                 .background {

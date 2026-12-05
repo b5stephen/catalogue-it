@@ -169,6 +169,45 @@ struct ItemThumbnailView: View {
             Task.detached(priority: .utility) { ThumbnailLoader.writeThumbnailToCache(thumbData, for: itemID) }
             await ImageCache.shared.store(generated.image, for: key)
             loadedImage = Image(uiImage: generated.image)
+#elseif os(macOS)
+            let itemID = key.itemID
+            let key = "cover_\(itemID)"
+            if let cached = await ImageCache.shared.image(for: key) {
+                loadedImage = Image(nsImage: cached)
+                return
+            }
+            let diskImage = await Task.detached(priority: .utility) { () -> CGImage? in
+                guard let url = ThumbnailLoader.thumbnailCacheURL(for: itemID),
+                      let data = try? Data(contentsOf: url) else { return nil }
+                return makeDisplayImage(from: data)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let diskImage {
+                let image = NSImage(cgImage: diskImage, size: .zero)
+                await ImageCache.shared.store(image, for: key)
+                loadedImage = Image(nsImage: image)
+                return
+            }
+            guard let container = ThumbnailLoader.container else { loadedImage = nil; return }
+            let generated = await Task.detached(priority: .utility) { () -> (data: Data, image: CGImage)? in
+                let context = ModelContext(container)
+                var descriptor = FetchDescriptor<ItemPhoto>(
+                    predicate: #Predicate { $0.item?.persistentModelID == itemID },
+                    sortBy: [SortDescriptor(\.priority)]
+                )
+                descriptor.fetchLimit = 1
+                guard let imageData = try? context.fetch(descriptor).first?.imageData,
+                      let thumbData = makeThumbnailData(from: imageData),
+                      let image = makeDisplayImage(from: thumbData) else { return nil }
+                return (thumbData, image)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let generated else { loadedImage = nil; return }
+            let thumbData = generated.data
+            Task.detached(priority: .utility) { ThumbnailLoader.writeThumbnailToCache(thumbData, for: itemID) }
+            let image = NSImage(cgImage: generated.image, size: .zero)
+            await ImageCache.shared.store(image, for: key)
+            loadedImage = Image(nsImage: image)
 #endif
         }
     }

@@ -35,4 +35,32 @@ struct DebugToolbarItem: ToolbarContent {
         .overflowsFirst()
     }
 }
+
+// MARK: - Developer Menu
+
+/// The Mac's home for the developer tools, where the sidebar's bar has no room for them.
+struct DebugActions {
+    var onLoadTestData: () -> Void
+    var onRecalculateSortKeys: () -> Void
+    var onValidateCloudKitSchema: () -> Void
+    var onInitializeCloudKitSchema: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var debugActions: DebugActions?
+}
+
+struct DebugCommands: Commands {
+    @FocusedValue(\.debugActions) private var actions
+
+    var body: some Commands {
+        CommandMenu("Developer") {
+            Button("Load Test Data…") { actions?.onLoadTestData() }
+            Button("Recalculate Sort Keys") { actions?.onRecalculateSortKeys() }
+            Divider()
+            Button("Validate CloudKit Schema") { actions?.onValidateCloudKitSchema() }
+            Button("Push CloudKit Schema (Dev)") { actions?.onInitializeCloudKitSchema() }
+        }
+    }
+}
 #endif

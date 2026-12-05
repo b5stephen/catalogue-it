@@ -1,0 +1,178 @@
+//
+//  MacItemColumns.swift
+//  catalogue-it
+//
+
+#if os(macOS)
+import SwiftUI
+
+// MARK: - Mac Item Column
+
+/// One column of the Mac table, and one row of the preview card and Cards view, which follow
+/// the same order and hidden set.
+struct MacItemColumn: Identifiable, Hashable {
+    enum Kind: Hashable {
+        case field(FieldDefinition)
+        case dateAdded
+    }
+
+    let id: String
+    let kind: Kind
+
+    nonisolated static let dateAddedID = "__dateAdded"
+
+    var title: String {
+        switch kind {
+        case .field(let definition): definition.name
+        case .dateAdded: String(localized: "Date Added")
+        }
+    }
+
+    /// The `Catalogue.sortFieldKey` that sorts by this column.
+    var sortKey: String {
+        switch kind {
+        case .field(let definition): ItemSortField.field(definition.fieldID).rawValue
+        case .dateAdded: ItemSortField.dateAdded.rawValue
+        }
+    }
+
+    var field: FieldDefinition? {
+        if case .field(let definition) = kind { definition } else { nil }
+    }
+
+    /// A starting width by content; the user's own widths are kept per Mac.
+    func idealWidth(isFirst: Bool) -> CGFloat {
+        if isFirst { return 240 }
+        switch kind {
+        case .dateAdded: return 110
+        case .field(let definition):
+            switch definition.fieldType {
+            case .text: return 160
+            case .optionList: return 120
+            case .number: return 80
+            case .date: return 110
+            case .boolean: return 70
+            }
+        }
+    }
+
+    /// Numbers and dates read best trailing, as in Numbers and Finder.
+    var alignment: Alignment {
+        switch kind {
+        case .field(let definition):
+            definition.fieldType == .number ? .trailing : .leading
+        case .dateAdded:
+            .leading
+        }
+    }
+}
+
+// MARK: - Catalogue Columns
+
+extension Catalogue {
+    /// Every column in the user's order: those named in `columnOrder` first, then the rest in
+    /// field order, with Date Added last unless placed.
+    var macColumns: [MacItemColumn] {
+        var all = sortedFieldDefinitions.map {
+            MacItemColumn(id: $0.fieldID.uuidString, kind: .field($0))
+        }
+        all.append(MacItemColumn(id: MacItemColumn.dateAddedID, kind: .dateAdded))
+
+        let order = layoutOptions.columnOrder
+        guard !order.isEmpty else { return all }
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        // Stable: unplaced columns keep field order, after the placed ones.
+        return all.enumerated()
+            .sorted { lhs, rhs in
+                switch (rank[lhs.element.id], rank[rhs.element.id]) {
+                case let (l?, r?): l < r
+                case (.some, nil): true
+                case (nil, .some): false
+                case (nil, nil): lhs.offset < rhs.offset
+                }
+            }
+            .map(\.element)
+    }
+
+    var visibleMacColumns: [MacItemColumn] {
+        let hidden = Set(layoutOptions.hiddenColumns)
+        return macColumns.filter { !hidden.contains($0.id) }
+    }
+
+    /// Writes only a real change, since the blob syncs.
+    func setMacColumnOrder(_ ids: [String]) {
+        var options = layoutOptions
+        guard options.columnOrder != ids else { return }
+        options.columnOrder = ids
+        layoutOptions = options
+    }
+
+    func setMacColumn(_ id: String, hidden: Bool) {
+        var options = layoutOptions
+        var set = Set(options.hiddenColumns)
+        if hidden { set.insert(id) } else { set.remove(id) }
+        // Sorted, so two devices hiding the same columns write the same blob.
+        let sorted = set.sorted()
+        guard options.hiddenColumns != sorted else { return }
+        options.hiddenColumns = sorted
+        layoutOptions = options
+    }
+}
+
+// MARK: - Mac View Mode
+
+/// Stored in `itemLayoutRaw_mac` under its own raw values; the legacy `list` and `grid` the old
+/// Mac build wrote read as the table.
+enum MacItemViewMode: String, CaseIterable, Identifiable {
+    case table
+    case cards
+    case gallery
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .table: "Table"
+        case .cards: "Cards"
+        case .gallery: "Gallery"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .table: "tablecells"
+        case .cards: "rectangle.grid.1x2"
+        case .gallery: "square.grid.2x2"
+        }
+    }
+
+    var shortcut: KeyEquivalent {
+        switch self {
+        case .table: "1"
+        case .cards: "2"
+        case .gallery: "3"
+        }
+    }
+}
+
+extension Catalogue {
+    var macViewMode: MacItemViewMode {
+        get { MacItemViewMode(rawValue: itemLayoutRaw_mac) ?? .table }
+        set {
+            guard itemLayoutRaw_mac != newValue.rawValue else { return }
+            itemLayoutRaw_mac = newValue.rawValue
+        }
+    }
+}
+
+// MARK: - Sort Comparator
+
+/// Carries a column's sort key through `Table`'s sort order. The store already returns rows
+/// sorted, so it never reorders anything itself.
+struct ItemColumnSort: SortComparator, Hashable {
+    let key: String
+    var order: SortOrder = .forward
+
+    func compare(_ lhs: CatalogueItem, _ rhs: CatalogueItem) -> ComparisonResult { .orderedSame }
+}
+#endif

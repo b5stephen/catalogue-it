@@ -52,3 +52,9 @@ nonisolated func makeSquareIconData(from data: Data, pixelSize: Int = CatalogueI
     guard CGImageDestinationFinalize(dest) else { return nil }
     return output as Data
 }
+
+/// Decoded now rather than at first draw, so a scrolling table doesn't decode on the main thread.
+nonisolated func makeDisplayImage(from data: Data) -> CGImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+}

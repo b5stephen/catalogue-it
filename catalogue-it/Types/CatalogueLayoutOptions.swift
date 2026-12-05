@@ -15,10 +15,22 @@ import Foundation
 nonisolated struct CatalogueLayoutOptions: Equatable, Sendable {
     var detailLabelLayout: DetailLabelLayout = .beside
     var showPhotosInList: Bool = true
+    /// The Mac table's column IDs (`MacItemColumn.id`) in the user's order. Empty, or missing a
+    /// column, falls back to field order for what is missing.
+    var columnOrder: [String] = []
+    /// Mac table columns the user has hidden; the Cards view and preview leave them out too.
+    var hiddenColumns: [String] = []
 
-    init(detailLabelLayout: DetailLabelLayout = .beside, showPhotosInList: Bool = true) {
+    init(
+        detailLabelLayout: DetailLabelLayout = .beside,
+        showPhotosInList: Bool = true,
+        columnOrder: [String] = [],
+        hiddenColumns: [String] = []
+    ) {
         self.detailLabelLayout = detailLabelLayout
         self.showPhotosInList = showPhotosInList
+        self.columnOrder = columnOrder
+        self.hiddenColumns = hiddenColumns
     }
 }
 
@@ -26,12 +38,16 @@ nonisolated extension CatalogueLayoutOptions: Codable {
     private enum CodingKeys: String, CodingKey {
         case detailLabelLayout
         case showPhotosInList
+        case columnOrder
+        case hiddenColumns
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         detailLabelLayout = try container.decodeIfPresent(DetailLabelLayout.self, forKey: .detailLabelLayout) ?? .beside
         showPhotosInList = try container.decodeIfPresent(Bool.self, forKey: .showPhotosInList) ?? true
+        columnOrder = try container.decodeIfPresent([String].self, forKey: .columnOrder) ?? []
+        hiddenColumns = try container.decodeIfPresent([String].self, forKey: .hiddenColumns) ?? []
     }
 }
 

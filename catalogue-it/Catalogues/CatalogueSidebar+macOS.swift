@@ -9,8 +9,6 @@ import SwiftData
 
 // MARK: - Catalogue Sidebar (macOS)
 
-/// Selection drives the content column of a three-column split view: the Mac has the room,
-/// and a Mac user expects the sidebar to stay put.
 struct MacCatalogueSidebar: View {
     let catalogues: [Catalogue]
     @Binding var selectedCatalogue: Catalogue?
@@ -20,40 +18,52 @@ struct MacCatalogueSidebar: View {
 
     var body: some View {
         List(selection: $selectedCatalogue) {
-            ForEach(catalogues) { catalogue in
-                CatalogueRow(catalogue: catalogue)
-                    .tag(catalogue)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button {
-                            onEdit(catalogue)
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
+            Section("Catalogues") {
+                ForEach(catalogues) { catalogue in
+                    MacSidebarRow(catalogue: catalogue)
+                        .tag(catalogue)
+                        .contextMenu {
+                            Button("Edit Catalogue…", systemImage: "pencil") { onEdit(catalogue) }
+                            Divider()
+                            Button("Delete Catalogue…", systemImage: "trash", role: .destructive) { onDelete(catalogue) }
                         }
-                        .tint(.blue)
-
-                        Button(role: .destructive) {
-                            onDelete(catalogue)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .contextMenu {
-                        Button {
-                            onEdit(catalogue)
-                        } label: {
-                            Label("Edit Catalogue", systemImage: "pencil")
-                        }
-
-                        Button(role: .destructive) {
-                            onDelete(catalogue)
-                        } label: {
-                            Label("Delete Catalogue", systemImage: "trash")
-                        }
-                    }
+                }
+                .onMove(perform: onMove)
             }
-            .onMove(perform: onMove)
         }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+        .listStyle(.sidebar)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+    }
+}
+
+// MARK: - Sidebar Row
+
+/// The catalogue's duotone as a small squircle, as its card has on iOS, with the count as the
+/// sidebar's own badge.
+private struct MacSidebarRow: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    let catalogue: Catalogue
+
+    var body: some View {
+        let palette = catalogue.palette(for: colorScheme)
+        Label {
+            Text(catalogue.name)
+                .lineLimit(1)
+        } icon: {
+            CatalogueIconView(
+                icon: catalogue.icon,
+                color: palette.iconGlyph,
+                size: 12,
+                tileCornerRadius: 5
+            )
+            .frame(width: 22, height: 22)
+            .background(palette.fill, in: .rect(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .accessibilityHidden(true)
+        }
+        .badge(CatalogueSummary.itemCount(for: catalogue, in: modelContext))
+        .accessibilityIdentifier("catalogue-\(catalogue.name)")
     }
 }
 #endif

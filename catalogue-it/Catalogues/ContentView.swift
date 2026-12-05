@@ -48,7 +48,7 @@ struct ContentView: View {
     var body: some View {
         Group {
 #if os(macOS)
-            threeColumnLayout
+            macLayout
 #else
             twoColumnLayout
 #endif
@@ -136,22 +136,16 @@ struct ContentView: View {
     }
 
 #if os(macOS)
-    /// The Mac has the width for three columns, and sidebar selection carries its keyboard
-    /// navigation and standard look.
-    private var threeColumnLayout: some View {
+    /// The inspector is the workspace's, so the window needs only the sidebar and the items.
+    private var macLayout: some View {
         NavigationSplitView {
             sidebarContent
-        } content: {
+        } detail: {
             if let catalogue = selectedCatalogue {
-                CatalogueDetailView(catalogue: catalogue, selectedItem: $selectedItem)
+                MacCatalogueWorkspace(catalogue: catalogue)
+                    .id(catalogue.persistentModelID)
             } else if !catalogues.isEmpty {
                 ContentUnavailableView("Select a Catalogue", systemImage: "square.grid.2x2")
-            }
-        } detail: {
-            if let catalogue = selectedCatalogue, let item = selectedItem {
-                ItemDetailView(catalogue: catalogue, item: item, selectedItem: $selectedItem)
-            } else {
-                selectAnItemPlaceholder
             }
         }
     }
@@ -251,6 +245,8 @@ struct ContentView: View {
                 }
             }
             .overflowsLast()
+#if !os(macOS)
+            // The Mac has it in the File menu, and the sidebar's bar has no room for it.
             ToolbarItem(placement: .primaryAction) {
                 Menu("Import", systemImage: "square.and.arrow.down") {
                     Button("Import from File…", systemImage: "doc") {
@@ -261,7 +257,8 @@ struct ContentView: View {
                     }
                 }
             }
-#if DEBUG
+#endif
+#if DEBUG && !os(macOS)
             DebugToolbarItem(
                 onLoadTestData: { showingSeedSheet = true },
                 onRecalculateSortKeys: { recalculateAllSortKeys() },
@@ -280,6 +277,12 @@ struct ContentView: View {
             AddEditCatalogueView(catalogue: catalogue, nextPriority: catalogues.count)
         }
 #if DEBUG
+        .focusedSceneValue(\.debugActions, DebugActions(
+            onLoadTestData: { showingSeedSheet = true },
+            onRecalculateSortKeys: { recalculateAllSortKeys() },
+            onValidateCloudKitSchema: { runSchemaInitializer(dryRun: true) },
+            onInitializeCloudKitSchema: { runSchemaInitializer(dryRun: false) }
+        ))
         .alert("CloudKit Schema", isPresented: $showingSchemaResult) {
             Button("OK", role: .cancel) {}
         } message: {

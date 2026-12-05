@@ -54,7 +54,12 @@ struct catalogue_itApp: App {
                 }
         }
         .modelContainer(sharedModelContainer)
-        .commands { ImportCommands() }
+        .commands {
+            ImportCommands()
+#if DEBUG
+            DebugCommands()
+#endif
+        }
     }
 
     private func seedUITestDataIfNeeded() {

@@ -26,7 +26,11 @@ internal TestFlight. Workflows live in App Store Connect, not the repo. Xcode Cl
 archive's build number from its own counter, so `CURRENT_PROJECT_VERSION` is not bumped by hand
 any more. `ci_scripts/` must sit beside the `.xcodeproj` (an Xcode Cloud requirement, outside
 `catalogue-it/`); `ci_post_xcodebuild.sh` writes the TestFlight "What to Test" notes from recent
-commit subjects. A model change still needs the CloudKit schema deploy before it reaches TestFlight.
+commit subjects. `ci_pre_xcodebuild.sh` strips the iCloud and push keys from the macOS
+entitlements for build-for-testing only: a development-signed Mac app with them won't launch on
+Xcode Cloud's runners, so UI-test runs (`--ui-testing`) must never touch CloudKit. `UI.xctestplan`
+has code coverage off, because on the macOS runners coverage loads the Metal toolchain, which
+lacks `libLTO.dylib`. A model change still needs the CloudKit schema deploy before it reaches TestFlight.
 
 ## Simulators
 

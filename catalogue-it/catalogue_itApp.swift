@@ -38,7 +38,11 @@ struct catalogue_itApp: App {
         BackgroundDeletionActor.container = sharedModelContainer
         SyncDiagnostics.load()
         RemoteChangeObserver.start(container: sharedModelContainer)
-        CloudKitSyncMonitor.shared.start(container: sharedModelContainer)
+        // Xcode Cloud builds the Mac UI-test app without the iCloud entitlement (see
+        // ci_scripts/ci_pre_xcodebuild.sh), and `CKContainer.default()` traps without it.
+        if !ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+            CloudKitSyncMonitor.shared.start(container: sharedModelContainer)
+        }
     }
 
     var body: some Scene {

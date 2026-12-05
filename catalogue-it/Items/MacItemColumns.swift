@@ -173,6 +173,6 @@ struct ItemColumnSort: SortComparator, Hashable {
     let key: String
     var order: SortOrder = .forward
 
-    func compare(_ lhs: CatalogueItem, _ rhs: CatalogueItem) -> ComparisonResult { .orderedSame }
+    func compare(_ lhs: MacItemRow, _ rhs: MacItemRow) -> ComparisonResult { .orderedSame }
 }
 #endif

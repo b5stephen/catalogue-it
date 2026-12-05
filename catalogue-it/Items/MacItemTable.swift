@@ -21,7 +21,7 @@ struct MacItemTable: View {
     let onOpen: (Set<PersistentIdentifier>) -> Void
     let actions: MacItemActions
 
-    @State private var customization = TableColumnCustomization<CatalogueItem>()
+    @State private var customization = TableColumnCustomization<MacItemRow>()
     @State private var hasLoadedCustomization = false
 
     private var customizationKey: String {
@@ -32,12 +32,14 @@ struct MacItemTable: View {
         let columns = catalogue.macColumns
         let showPhotos = catalogue.layoutOptions.showPhotosInList
         let statusField = catalogue.statusField
+        let generation = ThumbnailCacheState.shared.generation
+        let rows = items.map { MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation) }
 
-        Table(of: CatalogueItem.self, selection: $selection, sortOrder: sortOrder, columnCustomization: $customization) {
+        Table(of: MacItemRow.self, selection: $selection, sortOrder: sortOrder, columnCustomization: $customization) {
             if showPhotos {
-                TableColumn("") { item in
-                    MacItemThumbnail(item: item, size: 28)
-                        .onAppear { onRowAppear(item) }
+                TableColumn("") { row in
+                    MacItemThumbnail(row: row, size: 28)
+                        .onAppear { onRowAppear(row.item) }
                 }
                 .width(36)
                 .customizationID("__photo")
@@ -45,9 +47,9 @@ struct MacItemTable: View {
             }
 
             TableColumnForEach(columns) { column in
-                TableColumn(column.title, sortUsing: ItemColumnSort(key: column.sortKey)) { item in
-                    MacItemCell(item: item, column: column, statusField: statusField, showStatusChip: showStatusChip)
-                        .onAppear { onRowAppear(item) }
+                TableColumn(column.title, sortUsing: ItemColumnSort(key: column.sortKey)) { row in
+                    MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)
+                        .onAppear { onRowAppear(row.item) }
                 }
                 .width(min: 44, ideal: column.idealWidth(isFirst: column.id == columns.first?.id))
                 .customizationID(column.id)
@@ -55,8 +57,8 @@ struct MacItemTable: View {
                 .alignment(column.alignment == .trailing ? .trailing : .leading)
             }
         } rows: {
-            ForEach(items) { item in
-                TableRow(item)
+            ForEach(rows) { row in
+                TableRow(row)
             }
         }
         .tableStyle(.inset)
@@ -92,7 +94,7 @@ struct MacItemTable: View {
         guard !hasLoadedCustomization else { return }
         hasLoadedCustomization = true
         if let data = UserDefaults.standard.data(forKey: customizationKey),
-           let saved = try? JSONDecoder().decode(TableColumnCustomization<CatalogueItem>.self, from: data) {
+           let saved = try? JSONDecoder().decode(TableColumnCustomization<MacItemRow>.self, from: data) {
             customization = saved
         }
         applyHiddenColumns()
@@ -121,18 +123,36 @@ struct MacItemTable: View {
     }
 }
 
+// MARK: - Row
+
+/// `Table` redraws a row only when its value changes, and an item is the same instance before
+/// and after an edit. `modifiedDate` moves with every edit here; `generation` with a CloudKit
+/// merge, which bypasses observation.
+struct MacItemRow: Identifiable, Equatable {
+    let item: CatalogueItem
+    let modifiedDate: Date
+    let generation: Int
+
+    var id: PersistentIdentifier { item.persistentModelID }
+
+    static func == (lhs: MacItemRow, rhs: MacItemRow) -> Bool {
+        lhs.id == rhs.id && lhs.modifiedDate == rhs.modifiedDate && lhs.generation == rhs.generation
+    }
+}
+
 // MARK: - Cell
 
-/// Reads the thumbnail generation so a CloudKit merge, which bypasses observation and hands
-/// back the same instances, still redraws the row.
+/// Takes the row, not the item: a view whose only input is the same model instance is not
+/// re-run, so the row's version is what makes an edited cell redraw.
 struct MacItemCell: View {
-    let item: CatalogueItem
+    let row: MacItemRow
     let column: MacItemColumn
     let statusField: FieldDefinition?
     let showStatusChip: Bool
 
+    private var item: CatalogueItem { row.item }
+
     var body: some View {
-        let _ = ThumbnailCacheState.shared.generation
         switch column.kind {
         case .dateAdded:
             Text(item.createdDate, format: .dateTime.day().month(.abbreviated).year())
@@ -171,12 +191,12 @@ struct MacItemCell: View {
 
 /// Concentric with the row's selection shape, with a hairline so a pale photo keeps its edge.
 struct MacItemThumbnail: View {
-    let item: CatalogueItem
+    let row: MacItemRow
     let size: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-        ItemThumbnailView(key: ThumbnailKey(item: item))
+        ItemThumbnailView(key: ThumbnailKey(item: row.item))
             .frame(width: size, height: size)
             .clipShape(shape)
             .overlay(shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))

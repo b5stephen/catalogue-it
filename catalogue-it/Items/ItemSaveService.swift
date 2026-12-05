@@ -206,7 +206,7 @@ enum ItemSaveService {
     }
 
     /// Returns whether it wrote.
-    private static func apply(_ draft: FieldValueDraft, to value: FieldValue) -> Bool {
+    static func apply(_ draft: FieldValueDraft, to value: FieldValue) -> Bool {
         switch draft.fieldType {
         case .text, .optionList:
             let trimmed = draft.textValue.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -76,7 +76,7 @@ struct MacCatalogueWorkspace: View {
             .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search \(catalogue.name)"))
             .toolbar { toolbarContent }
             .inspector(isPresented: $showingInspector) {
-                MacInspectorPlaceholder(items: selectedItems, catalogue: catalogue)
+                MacItemInspector(catalogue: catalogue, items: selectedItems)
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
             .onDeleteCommand { requestDelete(selection) }
@@ -324,26 +324,4 @@ struct MacCatalogueWorkspace: View {
     }
 }
 
-// MARK: - Inspector Placeholder
-
-/// Stands in until the editable inspector lands.
-private struct MacInspectorPlaceholder: View {
-    let items: [CatalogueItem]
-    let catalogue: Catalogue
-
-    var body: some View {
-        if items.isEmpty {
-            ContentUnavailableView("No Selection", systemImage: "sidebar.trailing", description: Text("Select an item to see its details."))
-        } else if items.count > 1 {
-            ContentUnavailableView("\(items.count) Items Selected", systemImage: "square.stack")
-        } else if let item = items.first {
-            Form {
-                ForEach(catalogue.sortedFieldDefinitions) { definition in
-                    LabeledContent(definition.name, value: item.displayValue(for: definition))
-                }
-            }
-            .formStyle(.grouped)
-        }
-    }
-}
 #endif

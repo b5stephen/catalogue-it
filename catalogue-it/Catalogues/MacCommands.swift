@@ -5,12 +5,15 @@
 
 #if os(macOS)
 import SwiftUI
+import SwiftData
 
 // MARK: - Workspace Actions
 
 /// What the menu bar can do in the key window's catalogue.
 struct MacWorkspaceActions {
     var newItem: () -> Void
+    /// `nil` with nothing selected.
+    var duplicate: (() -> Void)?
     var viewMode: MacItemViewMode
     var setViewMode: (MacItemViewMode) -> Void
     /// `nil` with nothing selected.
@@ -25,6 +28,11 @@ struct MacNewCatalogueAction {
     let perform: () -> Void
 
     func callAsFunction() { perform() }
+}
+
+extension EnvironmentValues {
+    /// Items just made, shown highlighted for a moment.
+    @Entry var macRecentlyAdded: Set<PersistentIdentifier> = []
 }
 
 extension FocusedValues {
@@ -49,6 +57,12 @@ struct MacWorkspaceCommands: Commands {
                 .disabled(newCatalogue == nil)
             Button("New Window") { openWindow(id: MacWindowID.main) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+        }
+
+        CommandGroup(after: .pasteboard) {
+            Button("Duplicate") { workspace?.duplicate?() }
+                .keyboardShortcut("d")
+                .disabled(workspace?.duplicate == nil)
         }
 
         CommandGroup(before: .sidebar) {

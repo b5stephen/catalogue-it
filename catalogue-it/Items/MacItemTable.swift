@@ -21,6 +21,7 @@ struct MacItemTable: View {
     let onOpen: (Set<PersistentIdentifier>) -> Void
     let actions: MacItemActions
 
+    @Environment(\.macRecentlyAdded) private var recentlyAdded
     @State private var customization = TableColumnCustomization<MacItemRow>()
     @State private var hasLoadedCustomization = false
 
@@ -33,7 +34,10 @@ struct MacItemTable: View {
         let showPhotos = catalogue.layoutOptions.showPhotosInList
         let statusField = catalogue.statusField
         let generation = ThumbnailCacheState.shared.generation
-        let rows = items.map { MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation) }
+        let rows = items.map {
+            MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation,
+                       isNew: recentlyAdded.contains($0.persistentModelID))
+        }
 
         Table(of: MacItemRow.self, selection: $selection, sortOrder: sortOrder, columnCustomization: $customization) {
             if showPhotos {
@@ -49,6 +53,12 @@ struct MacItemTable: View {
             TableColumnForEach(columns) { column in
                 TableColumn(column.title, sortUsing: ItemColumnSort(key: column.sortKey)) { row in
                     MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)
+                        .frame(maxWidth: .infinity, alignment: column.alignment == .trailing ? .trailing : .leading)
+                        .background {
+                            if row.isNew {
+                                Rectangle().fill(.tint.opacity(0.18)).padding(.horizontal, -6).padding(.vertical, -4)
+                            }
+                        }
                         .onAppear { onRowAppear(row.item) }
                 }
                 .width(
@@ -135,11 +145,13 @@ struct MacItemRow: Identifiable, Equatable {
     let item: CatalogueItem
     let modifiedDate: Date
     let generation: Int
+    var isNew = false
 
     var id: PersistentIdentifier { item.persistentModelID }
 
     static func == (lhs: MacItemRow, rhs: MacItemRow) -> Bool {
         lhs.id == rhs.id && lhs.modifiedDate == rhs.modifiedDate && lhs.generation == rhs.generation
+            && lhs.isNew == rhs.isNew
     }
 }
 

@@ -14,6 +14,7 @@ struct MacItemActions {
     var open: (Set<PersistentIdentifier>) -> Void
     var preview: (Set<PersistentIdentifier>) -> Void
     var share: (Set<PersistentIdentifier>) -> Void
+    var duplicate: (Set<PersistentIdentifier>) -> Void
     var delete: (Set<PersistentIdentifier>) -> Void
 }
 
@@ -29,6 +30,7 @@ struct MacItemContextMenu: View {
             Button("Quick Look", systemImage: "eye") { actions.preview(ids) }
             Button("Open in New Window", systemImage: "macwindow.badge.plus") { actions.open(ids) }
             Divider()
+            Button("Duplicate", systemImage: "plus.square.on.square") { actions.duplicate(ids) }
             Button("Share…", systemImage: "square.and.arrow.up") { actions.share(ids) }
             Divider()
             Button(ids.count == 1 ? "Delete Item" : "Delete \(ids.count) Items", systemImage: "trash", role: .destructive) {

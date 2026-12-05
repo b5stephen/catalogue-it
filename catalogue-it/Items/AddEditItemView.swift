@@ -204,25 +204,7 @@ struct AddEditItemView: View {
         sortedDefs = catalogue.sortedFieldDefinitions
 
         if let item = existingItem {
-            fieldDrafts = sortedDefs.map { def in
-                var draft = FieldValueDraft(
-                    fieldDefinition: def,
-                    fieldType: def.fieldType
-                )
-                if let fv = item.value(for: def) {
-                    switch def.fieldType {
-                    case .text, .optionList:
-                        draft.textValue = fv.textValue ?? ""
-                    case .number:
-                        draft.numberValue = fv.numberValue
-                    case .date:
-                        draft.dateValue = fv.dateValue
-                    case .boolean:
-                        draft.boolValue = fv.boolValue ?? false
-                    }
-                }
-                return draft
-            }
+            fieldDrafts = sortedDefs.map { FieldValueDraft(item: item, definition: $0) }
 
             photoDrafts = item.photos
                 .sorted { $0.priority < $1.priority }
@@ -239,69 +221,11 @@ struct AddEditItemView: View {
             notes = item.notes ?? ""
         } else if let source = duplicateSource {
             // Duplicate: saves as a new item.
-            fieldDrafts = sortedDefs.map { def in
-                var draft = FieldValueDraft(fieldDefinition: def, fieldType: def.fieldType)
-                if let fv = source.value(for: def) {
-                    switch def.fieldType {
-                    case .text, .optionList: draft.textValue = fv.textValue ?? ""
-                    case .number:            draft.numberValue = fv.numberValue
-                    case .date:              draft.dateValue = fv.dateValue
-                    case .boolean:           draft.boolValue = fv.boolValue ?? false
-                    }
-                }
-                return draft
-            }
-            photoDrafts = source.photos
-                .sorted { $0.priority < $1.priority }
-                .enumerated()
-                .map { index, photo in
-                    PhotoDraft(imageData: photo.imageData, caption: photo.caption ?? "", priority: index)
-                }
+            fieldDrafts = FieldValueDraft.copies(of: source, in: catalogue)
+            photoDrafts = PhotoDraft.copies(of: source)
             notes = source.notes ?? ""
         } else {
-            fieldDrafts = sortedDefs.map { def in
-                var draft = FieldValueDraft(fieldDefinition: def, fieldType: def.fieldType)
-                switch def.fieldType {
-                case .optionList:
-                    if let opts = def.optionListOptions,
-                       let defaultVal = opts.defaultValue,
-                       opts.options.contains(defaultVal) {
-                        draft.textValue = defaultVal
-                    }
-                case .boolean:
-                    draft.boolValue = def.booleanOptions?.defaultValue ?? false
-                case .text, .number, .date:
-                    break
-                }
-                return draft
-            }
-            applyDefaultStatusTab()
-        }
-    }
-
-    /// Adding while filtered to "Wishlist" makes a wishlist item.
-    private func applyDefaultStatusTab() {
-        guard let statusField = catalogue.statusField,
-              let index = fieldDrafts.firstIndex(where: { $0.fieldID == statusField.fieldID })
-        else { return }
-
-        let effectiveTab: StatusTab? = {
-            if let tab = defaultStatusTab, tab != .all { return tab }
-            return catalogue.defaultStatusTabForNewItems
-        }()
-
-        switch effectiveTab {
-        case .option(let value):
-            guard statusField.fieldType == .optionList else { return }
-            fieldDrafts[index].textValue = value
-        case .boolTrue:
-            guard statusField.fieldType == .boolean else { return }
-            fieldDrafts[index].boolValue = true
-        case .boolFalse:
-            guard statusField.fieldType == .boolean else { return }
-            fieldDrafts[index].boolValue = false
-        case .all, nil:
-            break
+            fieldDrafts = FieldValueDraft.newItemDrafts(for: catalogue, statusTab: defaultStatusTab)
         }
     }
 

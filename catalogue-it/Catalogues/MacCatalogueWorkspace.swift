@@ -6,6 +6,7 @@
 #if os(macOS)
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 // MARK: - Mac Catalogue Workspace
 
@@ -17,6 +18,8 @@ struct MacCatalogueWorkspace: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.importAction) private var importAction
     @State private var pagination = ItemPaginationController()
     @State private var selection: Set<PersistentIdentifier> = []
     @State private var selectionState = ItemSelectionState()
@@ -26,7 +29,14 @@ struct MacCatalogueWorkspace: View {
     @State private var appliedSearchText = ""
     @AppStorage("mac.inspectorShown") private var showingInspector = true
 
-    @State private var showingAddItem = false
+    @State private var isEntering = false
+    @State private var entryModel = MacEntryModel()
+    /// Entry-row items, tinted for a moment so they can be found; other new items are selected.
+    @State private var recentlyAdded: Set<PersistentIdentifier> = []
+    /// Items just made, selected once the list has loaded them: the table drops IDs it has no row for.
+    @State private var pendingSelection: Set<PersistentIdentifier> = []
+    @State private var droppedPhotos: [Data] = []
+    @State private var isDropTargeted = false
     @State private var showingEditCatalogue = false
     @State private var showingStats = false
     @State private var showingRecentlyDeleted = false
@@ -65,6 +75,15 @@ struct MacCatalogueWorkspace: View {
 
     var body: some View {
         content
+            .environment(\.macRecentlyAdded, recentlyAdded)
+            .onCopyCommand(perform: copySelection)
+            .onPasteCommand(of: [.fileURL, .image, .plainText], perform: paste)
+            .dropDestination(for: ImportedPhoto.self) { photos, _ in
+                takeDroppedPhotos(photos.map(\.data))
+            } isTargeted: { targeted in
+                withAnimation(.snappy(duration: 0.15)) { isDropTargeted = targeted }
+            }
+            .overlay { dropGlow }
             .overlay { previewOverlay }
             .onKeyPress(.space) {
                 guard !selection.isEmpty else { return .ignored }
@@ -84,6 +103,7 @@ struct MacCatalogueWorkspace: View {
                 stepPhoto(press.key == .leftArrow ? -1 : 1)
                 return .handled
             }
+            .onChange(of: pagination.items.count) { selectPending() }
             .onChange(of: selection) {
                 photoIndex = 0
                 if selection.isEmpty { isPreviewing = false }
@@ -91,17 +111,31 @@ struct MacCatalogueWorkspace: View {
             .onChange(of: MacPreviewRequests.shared.pending, initial: true) { takePreviewRequest() }
             .focusedSceneValue(\.macWorkspace, workspaceActions)
             .overlay {
-                if pagination.items.isEmpty && !pagination.isLoadingMore {
+                if pagination.items.isEmpty && !pagination.isLoadingMore && !isEntering {
                     CatalogueEmptyStateView(
                         catalogue: catalogue,
                         statusTab: statusTab,
                         hasActiveFlags: !activeFlagIDs.isEmpty,
                         isFiltered: !appliedSearchText.isEmpty && pagination.hasAnyItems,
-                        onAddItem: { showingAddItem = true }
+                        onAddItem: startEntry
                     )
                 }
             }
-            .safeAreaBar(edge: .top) { filterBar }
+            .safeAreaBar(edge: .top) {
+                VStack(spacing: 0) {
+                    filterBar
+                    if isEntering {
+                        MacEntryRow(
+                            catalogue: catalogue,
+                            statusTab: statusTab,
+                            model: entryModel,
+                            onAdd: addEntry,
+                            onClose: { withAnimation(.snappy(duration: 0.2)) { isEntering = false } }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+            }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .catalogueGround(catalogue, glow: true, inSplitView: false)
             .catalogueTint(catalogue)
@@ -131,10 +165,6 @@ struct MacCatalogueWorkspace: View {
             }
             .onChange(of: statusTabs) { reconcileFilters() }
             .onChange(of: flagFields.map(\.fieldID)) { reconcileFilters() }
-            .sheet(isPresented: $showingAddItem) {
-                AddEditItemView(catalogue: catalogue, defaultStatusTab: statusTab)
-                    .catalogueTint(catalogue)
-            }
             .sheet(isPresented: $showingEditCatalogue) {
                 AddEditCatalogueView(catalogue: catalogue)
             }
@@ -157,6 +187,20 @@ struct MacCatalogueWorkspace: View {
             ) {
                 Button("Move to Recently Deleted", role: .destructive) { delete(pendingDeletion) }
                 Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog(
+                droppedPhotos.count == 1 ? "Add 1 Photo" : "Add \(droppedPhotos.count) Photos",
+                isPresented: Binding(get: { !droppedPhotos.isEmpty }, set: { if !$0 { droppedPhotos = [] } }),
+                titleVisibility: .visible
+            ) {
+                let photos = droppedPhotos
+                Button(photos.count == 1 ? "Create an Item" : "Create \(photos.count) Items") { createItems(fromPhotos: photos) }
+                if let item = selectedItems.first {
+                    Button("Add to \(item.macTitle(in: catalogue))") { appendPhotos(photos, to: item) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Each new item gets one photo as its cover.")
             }
             .overlay {
                 if selectionState.showsProgress, let progress = selectionState.progress {
@@ -265,7 +309,8 @@ struct MacCatalogueWorkspace: View {
 
     private var workspaceActions: MacWorkspaceActions {
         MacWorkspaceActions(
-            newItem: { showingAddItem = true },
+            newItem: startEntry,
+            duplicate: selection.isEmpty ? nil : { duplicate(selection) },
             viewMode: catalogue.macViewMode,
             setViewMode: { catalogue.macViewMode = $0 },
             toggleQuickLook: selection.isEmpty ? nil : { togglePreview() },
@@ -291,6 +336,7 @@ struct MacCatalogueWorkspace: View {
                 withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
             },
             share: share,
+            duplicate: duplicate,
             delete: requestDelete
         )
     }
@@ -333,7 +379,7 @@ struct MacCatalogueWorkspace: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("New Item", systemImage: "plus") { showingAddItem = true }
+            Button("New Item", systemImage: "plus", action: startEntry)
                 .help("Add an item to \(catalogue.name)")
         }
 
@@ -432,6 +478,144 @@ struct MacCatalogueWorkspace: View {
             if await selectionState.softDelete(Array(ids), container: container) {
                 selection.subtract(ids)
             }
+        }
+    }
+
+    // MARK: - Fast Entry
+
+    private func startEntry() {
+        withAnimation(.snappy(duration: 0.2)) { isEntering = true }
+    }
+
+    /// Refuses an item with nothing typed: defaults alone would make a blank row.
+    private func addEntry(_ drafts: [FieldValueDraft]) -> Bool {
+        let typed = drafts.contains { draft in
+            switch draft.fieldType {
+            case .text: !draft.textValue.isEmpty
+            case .number: draft.numberValue != nil
+            case .date: draft.dateValue != nil
+            case .optionList, .boolean: false
+            }
+        }
+        guard typed,
+              let item = try? ItemCreationService.createItem(
+                fieldDrafts: drafts, in: catalogue, context: modelContext, undoManager: undoManager)
+        else { return false }
+        highlight([item.persistentModelID])
+        return true
+    }
+
+    private func duplicate(_ ids: Set<PersistentIdentifier>) {
+        let sources = pagination.items.filter { ids.contains($0.persistentModelID) }
+        guard !sources.isEmpty,
+              let copies = try? ItemCreationService.duplicate(
+                sources, in: catalogue, context: modelContext, undoManager: undoManager)
+        else { return }
+        select(Set(copies.map(\.persistentModelID)))
+    }
+
+    private func createItems(fromPhotos photos: [Data]) {
+        guard let items = try? ItemCreationService.createItems(
+            fromPhotos: photos, in: catalogue, statusTab: statusTab,
+            context: modelContext, undoManager: undoManager)
+        else { return }
+        select(Set(items.map(\.persistentModelID)))
+    }
+
+    private func select(_ ids: Set<PersistentIdentifier>) {
+        pendingSelection = ids
+        selectPending()
+    }
+
+    private func selectPending() {
+        guard !pendingSelection.isEmpty else { return }
+        let loaded = pendingSelection.filter { id in pagination.items.contains { $0.persistentModelID == id } }
+        guard !loaded.isEmpty else { return }
+        selection = loaded
+        pendingSelection.subtract(loaded)
+    }
+
+    private func appendPhotos(_ photos: [Data], to item: CatalogueItem) {
+        Task {
+            _ = try? await ItemCreationService.appendPhotos(photos, to: item, in: catalogue, context: modelContext)
+        }
+    }
+
+    /// With one item selected, asks whether the photos go to it or make new items.
+    private func takeDroppedPhotos(_ photos: [Data]) -> Bool {
+        guard !photos.isEmpty else { return false }
+        if selection.count == 1 {
+            droppedPhotos = photos
+        } else {
+            createItems(fromPhotos: photos)
+        }
+        return true
+    }
+
+    private func highlight(_ ids: Set<PersistentIdentifier>) {
+        recentlyAdded.formUnion(ids)
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation(.easeOut(duration: 0.6)) { recentlyAdded.subtract(ids) }
+        }
+    }
+
+    @ViewBuilder
+    private var dropGlow: some View {
+        if isDropTargeted {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.tint.opacity(0.08))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                Label(selection.count == 1 ? "Drop to create items or add to the selected item" : "Drop to create an item from each photo",
+                      systemImage: "photo.badge.plus")
+                    .font(.headline)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: .capsule)
+            }
+            .padding(8)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Pasteboard
+
+    /// The selected rows as tab-separated text, visible columns in table order, under a header
+    /// row so pasting them back here maps the columns by name.
+    private func copySelection() -> [NSItemProvider] {
+        let items = selectedItems
+        guard !items.isEmpty else { return [] }
+        let chosen: [ExportColumn] = catalogue.visibleMacColumns.map { column in
+            if let field = column.field { .field(field.fieldID) } else { .dateAdded }
+        }
+        let columns = SpreadsheetEncoding.columns(chosen, in: catalogue.fieldDefinitions)
+        let style = SpreadsheetEncoding.Options().valueStyle
+        var text = SpreadsheetEncoding.row(SpreadsheetEncoding.headerCells(for: columns), as: .tsv)
+        for item in items {
+            text += SpreadsheetEncoding.row(
+                SpreadsheetEncoding.cells(for: item, columns: columns, photoCount: 0, style: style), as: .tsv)
+        }
+        return [NSItemProvider(object: text as NSString)]
+    }
+
+    /// Image files or image data make items; text goes to the import sheet as spreadsheet rows.
+    private func paste(_ providers: [NSItemProvider]) {
+        let pasteboard = NSPasteboard.general
+        let imageFiles = (pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingContentsConformToTypes: [UTType.image.identifier]]
+        ) as? [URL]) ?? []
+        let images = imageFiles.compactMap { try? Data(contentsOf: $0) }
+        if !images.isEmpty {
+            _ = takeDroppedPhotos(images)
+        } else if pasteboard.string(forType: .string) == nil,
+                  let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
+            _ = takeDroppedPhotos([data])
+        } else {
+            importAction(.paste, into: .existing(catalogue.persistentModelID))
         }
     }
 

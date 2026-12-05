@@ -51,6 +51,7 @@ private struct MacSingleItemInspector: View {
     @State private var baselines: [UUID: FieldValueDraft] = [:]
     @State private var notes = ""
     @State private var notesBaseline = ""
+    @State private var isDropTargeted = false
     @FocusState private var focus: InspectorFocus?
 
     private enum InspectorFocus: Hashable {
@@ -99,6 +100,21 @@ private struct MacSingleItemInspector: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .dropDestination(for: ImportedPhoto.self) { photos, _ in
+            let images = photos.map(\.data)
+            Task {
+                _ = try? await ItemCreationService.appendPhotos(images, to: item, in: catalogue, context: modelContext)
+            }
+            return !images.isEmpty
+        } isTargeted: { isDropTargeted = $0 }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
         .task(id: reloadKey) { reload() }
         .onChange(of: focus) { old, _ in
             switch old {
@@ -118,7 +134,14 @@ private struct MacSingleItemInspector: View {
     @ViewBuilder
     private var header: some View {
         let photos = item.photos.sorted { $0.priority < $1.priority }
-        if !photos.isEmpty {
+        if photos.isEmpty {
+            Section {
+                Label("Drop photos here", systemImage: "photo.badge.plus")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+        } else {
             Section {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {

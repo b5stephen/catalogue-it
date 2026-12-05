@@ -22,6 +22,7 @@ struct MacItemGrid<Cell: View>: View {
     let actions: MacItemActions
     @ViewBuilder let cell: (MacItemRow, Bool) -> Cell
 
+    @Environment(\.macRecentlyAdded) private var recentlyAdded
     @FocusState private var isFocused: Bool
     @State private var columnCount = 1
     /// Where ⇧-click and the arrow keys start from.
@@ -31,7 +32,10 @@ struct MacItemGrid<Cell: View>: View {
 
     var body: some View {
         let generation = ThumbnailCacheState.shared.generation
-        let rows = items.map { MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation) }
+        let rows = items.map {
+            MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation,
+                       isNew: recentlyAdded.contains($0.persistentModelID))
+        }
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -42,6 +46,13 @@ struct MacItemGrid<Cell: View>: View {
                     ForEach(rows) { row in
                         let isSelected = selection.contains(row.id)
                         cell(row, isSelected)
+                            .background {
+                                if row.isNew {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(.tint.opacity(0.25))
+                                        .padding(-4)
+                                }
+                            }
                             .contentShape(.rect)
                             .onTapGesture { click(row.id, in: rows) }
                             .contextMenu {

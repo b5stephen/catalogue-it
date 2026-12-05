@@ -25,6 +25,13 @@ struct MacItemInspector: View {
     let onChoosePhotos: () -> Void
 
     var body: some View {
+        content
+            .modifier(MacInspectorPanel())
+            .catalogueTint(catalogue)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch count {
         case 0:
             ContentUnavailableView(
@@ -100,8 +107,8 @@ private struct MacSingleItemInspector: View {
         )
 
         Form {
-            header
-
+            // The header slot, which a grouped form draws without a card, so the photo sits
+            // on the panel rather than in a box of its own.
             Section {
                 ForEach(rowFields) { definition in
                     if definition == catalogue.statusField {
@@ -110,6 +117,8 @@ private struct MacSingleItemInspector: View {
                         fieldRow(definition)
                     }
                 }
+            } header: {
+                header
             }
 
             if !booleanFields.isEmpty {
@@ -118,19 +127,14 @@ private struct MacSingleItemInspector: View {
                 }
             }
 
-            Section("Notes") {
-                TextField("Notes", text: $notes, prompt: Text("Add notes"), axis: .vertical)
+            Section {
+                TextField("Notes", text: $notes, prompt: Text("Notes"), axis: .vertical)
                     .labelsHidden()
                     .lineLimit(3...12)
                     .focused($focus, equals: .notes)
+            } footer: {
+                datesLine
             }
-
-            Section {
-                LabeledContent("Added", value: item.createdDate, format: .dateTime.day().month().year().hour().minute())
-                LabeledContent("Modified", value: item.modifiedDate, format: .dateTime.day().month().year().hour().minute())
-            }
-            .foregroundStyle(.secondary)
-            .font(.callout)
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -178,6 +182,24 @@ private struct MacSingleItemInspector: View {
         }
     }
 
+    /// One quiet line: when the item was added, and when it last changed if it has since.
+    private var datesLine: some View {
+        let added = item.createdDate.formatted(date: .abbreviated, time: .omitted)
+        let edited = item.modifiedDate.formatted(.relative(presentation: .named))
+        let full = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        return Group {
+            if item.modifiedDate.timeIntervalSince(item.createdDate) < 60 {
+                Text("Added \(added)")
+            } else {
+                Text("Added \(added) · edited \(edited)")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help("Added \(item.createdDate.formatted(full)), last edited \(item.modifiedDate.formatted(full))")
+    }
+
     // MARK: Header
 
     private var sortedPhotos: [ItemPhoto] {
@@ -189,22 +211,21 @@ private struct MacSingleItemInspector: View {
     @ViewBuilder
     private var header: some View {
         let photos = sortedPhotos
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                if photos.isEmpty {
-                    MacAddPhotosArea(action: onChoosePhotos)
-                } else {
-                    let index = photos.firstIndex { $0.persistentModelID == shownPhotoID } ?? 0
-                    let shown = photos[index]
-                    MacInspectorHero(photo: shown)
-                        .onDrag { dragProvider(for: shown, at: index, of: photos.count) }
-                        .contextMenu { photoMenu(shown, at: index, in: photos) }
-                    filmstrip(photos, shown: index)
-                }
-                titleView
+        VStack(alignment: .leading, spacing: 10) {
+            if photos.isEmpty {
+                MacAddPhotosArea(action: onChoosePhotos)
+            } else {
+                let index = photos.firstIndex { $0.persistentModelID == shownPhotoID } ?? 0
+                let shown = photos[index]
+                MacInspectorHero(photo: shown)
+                    .onDrag { dragProvider(for: shown, at: index, of: photos.count) }
+                    .contextMenu { photoMenu(shown, at: index, in: photos) }
+                filmstrip(photos, shown: index)
             }
-            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            titleView
         }
+        .foregroundStyle(.primary)
+        .padding(.bottom, 4)
     }
 
     private func filmstrip(_ photos: [ItemPhoto], shown: Int) -> some View {
@@ -233,7 +254,7 @@ private struct MacSingleItemInspector: View {
                         .frame(width: 44, height: 36)
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(.quaternary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                .strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         )
                         .contentShape(.rect)
                 }
@@ -426,7 +447,7 @@ private struct MacInspectorHero: View {
     let photo: ItemPhoto
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MacInspectorPanel.innerRadius, style: .continuous)
         let image = (photo.thumbnailData ?? photo.imageData).asImage()
         ZStack {
             if let image {
@@ -449,7 +470,7 @@ private struct MacAddPhotosArea: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MacInspectorPanel.innerRadius, style: .continuous)
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: "photo.badge.plus")
@@ -526,6 +547,30 @@ struct MacFlagTile: View {
         .accessibilityLabel(definition.name)
         .accessibilityValue(isMixed ? String(localized: "Mixed") : isOn ? String(localized: "On") : String(localized: "Off"))
         .accessibilityAddTraits(.isToggle)
+    }
+}
+// MARK: - Panel
+
+/// The inspector floats as a rounded panel over the catalogue's wash, as the sidebar does,
+/// rather than filling its column edge to edge.
+private struct MacInspectorPanel: ViewModifier {
+    private static let inset: CGFloat = 8
+    private static let radius = AppConstants.CornerRadius.card
+    /// A grouped form insets its content about 19pt at the sides but only 11pt at the top;
+    /// the top is raised to match, so the photo sits the same distance from every edge.
+    private static let extraTopMargin: CGFloat = 8
+    /// `radius − inset` is below zero at that inset, so a small radius rather than square.
+    static let innerRadius: CGFloat = 4
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        content
+            .contentMargins(.top, Self.extraTopMargin, for: .scrollContent)
+            .clipShape(shape)
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            .padding(Self.inset)
     }
 }
 #endif

@@ -20,9 +20,16 @@ struct MacWorkspaceActions {
     var toggleInspector: () -> Void
 }
 
+/// A struct, not a bare closure, so the focused value can hold it without the macro's warning.
+struct MacNewCatalogueAction {
+    let perform: () -> Void
+
+    func callAsFunction() { perform() }
+}
+
 extension FocusedValues {
     @Entry var macWorkspace: MacWorkspaceActions?
-    @Entry var macNewCatalogue: (() -> Void)?
+    @Entry var macNewCatalogue: MacNewCatalogueAction?
 }
 
 // MARK: - Commands

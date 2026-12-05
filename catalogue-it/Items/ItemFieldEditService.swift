@@ -63,7 +63,12 @@ enum ItemFieldEditService {
                 guard let item = context.model(for: itemID) as? CatalogueItem,
                       !item.isDeleted,
                       let catalogue = item.catalogue else { return }
-                try? commit(baseline, over: draft, to: item, in: catalogue, context: context, undoManager: undoManager)
+                do {
+                    try commit(baseline, over: draft, to: item, in: catalogue, context: context, undoManager: undoManager)
+                } catch {
+                    // The save failed: drop the half-applied write rather than leave it pending.
+                    context.rollback()
+                }
             }
         }
         undoManager.setActionName(String(localized: "Edit \(fieldName)"))

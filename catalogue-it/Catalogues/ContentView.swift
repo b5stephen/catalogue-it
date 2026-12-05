@@ -148,7 +148,7 @@ struct ContentView: View {
                 ContentUnavailableView("Select a Catalogue", systemImage: "square.grid.2x2")
             }
         }
-        .focusedSceneValue(\.macNewCatalogue) { showingAddCatalogue = true }
+        .focusedSceneValue(\.macNewCatalogue, MacNewCatalogueAction { showingAddCatalogue = true })
         // A pop-out window sent its item back: show its catalogue, whose workspace takes it from there.
         .onChange(of: MacPreviewRequests.shared.pending) { _, id in
             guard let id,

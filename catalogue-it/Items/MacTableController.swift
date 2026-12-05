@@ -269,14 +269,17 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         return shownChanged
     }
 
-    /// A Yes/No column with a flag icon is headed by the icon; the tooltip names it.
+    /// A Yes/No column with a flag icon is headed by the icon; the tooltip names it. The sorted
+    /// column's title is darker, beside AppKit's sort arrow.
     private func headerTitle(for column: MacItemColumn) -> NSAttributedString {
-        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        let isSorted = column.sortKey == config.sortKey
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: isSorted ? .semibold : .medium)
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = column.textAlignment
         paragraph.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: font, .paragraphStyle: paragraph, .foregroundColor: NSColor.secondaryLabelColor,
+            .font: font, .paragraphStyle: paragraph,
+            .foregroundColor: isSorted ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ]
         if let field = column.field, field.fieldType == .boolean, let icon = field.flagIconName,
            let image = NSImage(systemSymbolName: icon, accessibilityDescription: field.name)?
@@ -467,8 +470,8 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
                 let isActive = id == activeColumnID && tableView.selectedRowIndexes == [row]
                 cell.show(.cell(rowValue, column, config.statusField, config.showStatusChip, isActive: isActive),
                           environment: config.environment, selectedTextColor: config.selectedTextColor)
-                if let field = column.field, field.fieldType == .text {
-                    cell.toolTip = rowValue.item.displayValue(for: field)
+                cell.fullText = column.field.flatMap {
+                    $0.fieldType == .text ? rowValue.item.displayValue(for: $0) : nil
                 }
             }
             return cell
@@ -697,6 +700,12 @@ final class MacTableRowView: NSTableRowView {
         shape.fill()
     }
 
+    /// A group row's own rule doubles up with the header's, so it is left out.
+    override func drawSeparator(in dirtyRect: NSRect) {
+        guard !isGroupRowStyle else { return }
+        super.drawSeparator(in: dirtyRect)
+    }
+
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
         (isEmphasized ? selectionColor : selectionColor.withAlphaComponent(0.22)).setFill()
@@ -735,6 +744,22 @@ final class MacTableCellView: NSTableCellView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard editor == nil else { return super.hitTest(point) }
         return super.hitTest(point) == nil ? nil : self
+    }
+
+    /// Shown on hover only while the column is too narrow for it.
+    var fullText: String? {
+        didSet { if fullText != oldValue { updateToolTip() } }
+    }
+    private var toolTipTag: NSView.ToolTipTag?
+
+    private func updateToolTip() {
+        if let toolTipTag { removeToolTip(toolTipTag) }
+        toolTipTag = fullText == nil ? nil : addToolTip(bounds, owner: self, userData: nil)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if fullText != nil { updateToolTip() }
     }
 
     private var content = MacTableCellContent.empty
@@ -851,6 +876,18 @@ enum MacTableCellContent: View {
                     }
                 }
         }
+    }
+}
+
+extension MacTableCellView: NSViewToolTipOwner {
+    /// Asked at hover time, so a column resized since the cell was filled is measured as it
+    /// is now. Empty shows no tip.
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        guard let fullText else { return "" }
+        // The medium weight a name column uses, so a tip is never missing where text is cut.
+        let width = (fullText as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)]).width
+        // The cell pads its text 4pt each side.
+        return width > bounds.width - 8 ? fullText : ""
     }
 }
 

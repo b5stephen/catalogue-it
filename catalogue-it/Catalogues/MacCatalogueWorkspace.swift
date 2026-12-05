@@ -71,7 +71,13 @@ struct MacCatalogueWorkspace: View {
 
     private var selectedItems: [CatalogueItem] {
         guard !selection.isEmpty else { return [] }
-        return pagination.items.filter { selection.contains($0.persistentModelID) }
+        let loaded = pagination.items.filter { selection.contains($0.persistentModelID) }
+        // A re-sort can page the selected item out; the inspector still shows it.
+        if loaded.isEmpty, selection.count == 1, let id = selection.first,
+           let item = modelContext.registeredModel(for: id) as CatalogueItem? {
+            return [item]
+        }
+        return loaded
     }
 
     /// The card follows the selection, as Quick Look follows Finder's.

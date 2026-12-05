@@ -140,17 +140,24 @@ struct MacItemCell: View {
     private func fieldContent(_ definition: FieldDefinition) -> some View {
         if definition == statusField {
             if showStatusChip, let label = definition.statusLabel(for: item.statusValue) {
-                FieldChipView(text: label, tint: prominence == .increased ? .white : definition.statusChipTint(for: item.statusValue))
+                FieldChipView(
+                    text: label,
+                    tint: prominence == .increased ? .white : definition.statusChipTint(for: item.statusValue),
+                    font: .system(size: 11, weight: .semibold)
+                )
             } else {
                 Text(item.displayValue(for: definition))
             }
         } else if definition.fieldType == .boolean {
             MacBooleanMark(definition: definition, isOn: item.isOn(definition), showsOff: true)
         } else {
+            // The name leads the row; dates read as supporting detail. `.secondary` follows the
+            // row's own foreground, so it stays legible on the selection.
             Text(item.displayValue(for: definition))
+                .fontWeight(definition.isSummaryField ? .medium : nil)
+                .foregroundStyle(definition.fieldType == .date ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .monospacedDigit()
                 .lineLimit(1)
-                .help(item.displayValue(for: definition))
         }
     }
 }

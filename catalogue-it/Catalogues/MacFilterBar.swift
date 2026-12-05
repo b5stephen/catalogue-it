@@ -130,17 +130,26 @@ private struct MacTokenLabelStyle: LabelStyle {
 // MARK: - Yes/No Mark
 
 /// A Yes/No value as the table and cards show it: the flag's own icon, or a checkmark, in the
-/// flag's colour or the catalogue's. Nothing for No, so a column of mostly-No reads quietly.
+/// flag's colour or the catalogue's. No is a faint outline where it can be clicked (the table),
+/// and nothing elsewhere. On a selected row both take the row's text colour.
 struct MacBooleanMark: View {
+    @Environment(\.backgroundProminence) private var prominence
     let definition: FieldDefinition
     let isOn: Bool
+    var showsOff = false
 
     var body: some View {
+        let onSelection = prominence == .increased
         if isOn {
             Image(systemName: definition.flagIconName ?? "checkmark")
                 .symbolVariant(definition.flagIconName == nil ? .none : .fill)
-                .foregroundStyle(definition.flagColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
+                .foregroundStyle(onSelection ? AnyShapeStyle(.foreground)
+                                 : definition.flagColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint))
                 .accessibilityLabel(definition.name)
+        } else if showsOff {
+            Image(systemName: definition.flagIconName ?? "checkmark")
+                .foregroundStyle(onSelection ? AnyShapeStyle(.foreground.opacity(0.35)) : AnyShapeStyle(.quaternary))
+                .accessibilityLabel(Text("Not \(definition.name)"))
         }
     }
 }

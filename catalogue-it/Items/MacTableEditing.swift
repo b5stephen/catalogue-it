@@ -29,8 +29,8 @@ struct MacCellEditSession {
 
 extension MacTableController: NSTextFieldDelegate {
 
-    /// Yes/No toggles at once and an option list pops its menu; anything else, or an option
-    /// list reached by Tab, gets a text field over the cell.
+    /// Yes/No toggles at once, an option list pops its menu and a date its calendar; anything
+    /// else, or an option list or date reached by Tab, gets a text field over the cell.
     func beginEditing(row: Int, columnID: String, fromTab: Bool) {
         guard row < entries.count, case .row(let rowValue) = entries[row],
               let definition = columnsByID[columnID]?.field,
@@ -55,6 +55,9 @@ extension MacTableController: NSTextFieldDelegate {
             return
         case .optionList where !fromTab:
             showOptions(for: definition, baseline: baseline, itemID: rowValue.id, row: row, column: columnIndex)
+            return
+        case .date where !fromTab:
+            showDatePicker(baseline: baseline, itemID: rowValue.id, row: row, column: columnIndex)
             return
         default:
             break
@@ -163,6 +166,20 @@ extension MacTableController: NSTextFieldDelegate {
         menu.popUp(positioning: current, at: NSPoint(x: rect.minX, y: rect.maxY - 3), in: tableView)
     }
 
+    private func showDatePicker(baseline: FieldValueDraft, itemID: PersistentIdentifier, row: Int, column: Int) {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let controller = MacDatePopoverController(date: baseline.dateValue) { [weak self] date in
+            var draft = baseline
+            draft.dateValue = date
+            self?.commit(draft, over: baseline, itemID: itemID)
+        }
+        controller.popover = popover
+        popover.contentViewController = controller
+        popover.delegate = controller
+        popover.show(relativeTo: tableView.frameOfCell(atColumn: column, row: row), of: tableView, preferredEdge: .maxY)
+    }
+
     private func commit(_ draft: FieldValueDraft, over baseline: FieldValueDraft, itemID: PersistentIdentifier) {
         let context = config.modelContext
         guard let item = context.model(for: itemID) as? CatalogueItem, !item.isDeleted,
@@ -217,6 +234,69 @@ extension MacTableController: NSTextFieldDelegate {
         // Each row registered its own undo in this one event, so ⌘Z takes back the paste.
         config.undoManager?.setActionName(String(localized: "Paste \(definition.name)"))
         if refused > 0 { NSSound.beep() }
+    }
+}
+
+// MARK: - Date Popover
+
+/// A calendar over a date cell. Closing it (a click elsewhere) keeps the picked day; Esc keeps
+/// the old one; Clear empties the field.
+final class MacDatePopoverController: NSViewController, NSPopoverDelegate {
+    weak var popover: NSPopover?
+    private let picker = NSDatePicker()
+    private let initial: Date?
+    private let onCommit: (Date?) -> Void
+    private var outcome: Outcome = .unchanged
+
+    private enum Outcome { case unchanged, picked, cleared, cancelled }
+
+    init(date: Date?, onCommit: @escaping (Date?) -> Void) {
+        initial = date
+        self.onCommit = onCommit
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func loadView() {
+        picker.datePickerStyle = .clockAndCalendar
+        picker.datePickerElements = .yearMonthDay
+        picker.isBezeled = false
+        picker.drawsBackground = false
+        picker.dateValue = initial ?? Calendar.current.startOfDay(for: .now)
+        picker.target = self
+        picker.action = #selector(picked)
+
+        let clear = NSButton(title: String(localized: "Clear"), target: self, action: #selector(clearDate))
+        clear.controlSize = .small
+        clear.isEnabled = initial != nil
+
+        let stack = NSStackView(views: [picker, clear])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        view = stack
+    }
+
+    @objc private func picked() { outcome = .picked }
+
+    @objc private func clearDate() {
+        outcome = .cleared
+        popover?.performClose(nil)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        outcome = .cancelled
+        popover?.performClose(nil)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        switch outcome {
+        case .picked: onCommit(picker.dateValue)
+        case .cleared: onCommit(nil)
+        case .unchanged, .cancelled: break
+        }
     }
 }
 

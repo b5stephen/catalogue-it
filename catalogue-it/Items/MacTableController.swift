@@ -48,6 +48,10 @@ struct MacTableConfiguration {
     let keys: MacTableKeyActions
     /// Passed into each hosted cell, which an AppKit parent cuts off from SwiftUI's own.
     let environment: EnvironmentValues
+    /// The catalogue's colour: the design tints selection with it rather than the system accent.
+    let selectionColor: NSColor
+    /// White, or near-black on a pale catalogue colour.
+    let selectedTextColor: Color
     let widthsKey: String
 
     var modelContext: ModelContext { environment.modelContext }
@@ -147,6 +151,10 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         applySort()
         reloadEntries(full: rebuilt)
         applySelection()
+        tableView.enumerateAvailableRowViews { rowView, _ in
+            guard let rowView = rowView as? MacTableRowView, rowView.selectionColor != self.config.selectionColor else { return }
+            rowView.selectionColor = self.config.selectionColor
+        }
     }
 
     private func reloadEntries(full: Bool) {
@@ -199,9 +207,9 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         if config.showPhotos {
             let photo = NSTableColumn(identifier: .init(Self.photoColumnID))
             photo.title = ""
-            photo.width = 36
-            photo.minWidth = 36
-            photo.maxWidth = 36
+            photo.width = 40
+            photo.minWidth = 40
+            photo.maxWidth = 40
             photo.resizingMask = []
             tableView.addTableColumn(photo)
         }
@@ -331,7 +339,26 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         if case .header = entries[row] { return 28 }
-        return config.showPhotos ? 36 : 26
+        return config.showPhotos ? 38 : 30
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rowView = MacTableRowView()
+        rowView.selectionColor = config.selectionColor
+        rowView.isHovered = row == hoveredRow
+        return rowView
+    }
+
+    /// The row under the pointer, drawn with a faint fill.
+    private(set) var hoveredRow = -1
+
+    func setHoveredRow(_ row: Int) {
+        let row = row >= 0 && row < entries.count && entries[row].itemID != nil ? row : -1
+        guard row != hoveredRow else { return }
+        for old in [hoveredRow, row] where old >= 0 && old < tableView.numberOfRows {
+            (tableView.rowView(atRow: old, makeIfNecessary: false) as? MacTableRowView)?.isHovered = old == row
+        }
+        hoveredRow = row
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -351,13 +378,17 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
             }
             let cell = tableView.makeView(withIdentifier: Self.cellID, owner: nil) as? MacTableCellView
                 ?? MacTableCellView(identifier: Self.cellID)
+            // A cell swapped in by a reload isn't given its row's style until the row changes.
+            if let rowView = tableView.rowView(atRow: row, makeIfNecessary: false) {
+                cell.backgroundStyle = rowView.interiorBackgroundStyle
+            }
             let id = tableColumn.identifier.rawValue
             if id == Self.photoColumnID {
-                cell.show(.photo(rowValue), environment: config.environment)
+                cell.show(.photo(rowValue), environment: config.environment, selectedTextColor: config.selectedTextColor)
             } else if let column = columnsByID[id] {
                 let isActive = id == activeColumnID && tableView.selectedRowIndexes == [row]
                 cell.show(.cell(rowValue, column, config.statusField, config.showStatusChip, isActive: isActive),
-                          environment: config.environment)
+                          environment: config.environment, selectedTextColor: config.selectedTextColor)
                 if let field = column.field, field.fieldType == .text {
                     cell.toolTip = rowValue.item.displayValue(for: field)
                 }
@@ -412,12 +443,25 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         let columnIndex = tableView.clickedColumn
         if columnIndex >= 0,
            let column = columnsByID[tableView.tableColumns[columnIndex].identifier.rawValue],
-           column.field != nil {
+           let field = column.field {
+            // A single click already toggled it.
+            guard field.fieldType != .boolean else { return }
             // After the click: the table takes first responder back when its tracking ends.
             Task { @MainActor in self.beginEditing(row: row, columnID: column.id, fromTab: false) }
         } else {
             config.onOpen([id])
         }
+    }
+
+    /// A Yes/No cell toggles on a plain click, as the design's flag icons do.
+    func toggleFlagIfClicked(at point: NSPoint, event: NSEvent) {
+        guard event.clickCount == 1,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty else { return }
+        let row = tableView.row(at: point), column = tableView.column(at: point)
+        guard row >= 0, column >= 0,
+              let columnID = Optional(tableView.tableColumns[column].identifier.rawValue),
+              columnsByID[columnID]?.field?.fieldType == .boolean else { return }
+        beginEditing(row: row, columnID: columnID, fromTab: false)
     }
 
     func noteClick(at point: NSPoint) {
@@ -502,8 +546,41 @@ final class MacNSTableView: NSTableView {
         // SwiftUI's gesture recognizers above the table can hand a click over late; one from
         // before the edit began would end it at once.
         if let controller, controller.editSession != nil, event.timestamp <= controller.editBeganAt { return }
-        controller?.noteClick(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        controller?.noteClick(at: point)
         super.mouseDown(with: event)
+        // After super, which tracks the click to the end and selects the row.
+        controller?.toggleFlagIfClicked(at: point, event: event)
+    }
+
+    // MARK: Hover
+
+    private var hoverArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        controller?.setHoveredRow(row(at: convert(event.locationInWindow, from: nil)))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        controller?.setHoveredRow(-1)
+    }
+
+    /// Scrolling moves rows under a still pointer.
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        guard let window else { return }
+        controller?.setHoveredRow(row(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)))
     }
 
     @objc func copy(_ sender: Any?) {
@@ -515,12 +592,47 @@ final class MacNSTableView: NSTableView {
     }
 }
 
+// MARK: - Row View
+
+/// The design's inset, rounded selection in the catalogue's colour, paler while the table isn't
+/// first responder; and a faint fill under the pointer.
+final class MacTableRowView: NSTableRowView {
+    var selectionColor: NSColor = .controlAccentColor {
+        didSet { if selectionColor != oldValue { needsDisplay = true } }
+    }
+    var isHovered = false {
+        didSet { if isHovered != oldValue { needsDisplay = true } }
+    }
+
+    private var shape: NSBezierPath {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 8, yRadius: 8)
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        guard isHovered, !isSelected, !isGroupRowStyle else { return }
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        shape.fill()
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard selectionHighlightStyle != .none else { return }
+        (isEmphasized ? selectionColor : selectionColor.withAlphaComponent(0.22)).setFill()
+        shape.fill()
+    }
+
+    /// White text only on the full-strength fill; the pale one keeps the normal colours.
+    override var interiorBackgroundStyle: NSView.BackgroundStyle {
+        isSelected && isEmphasized ? .emphasized : .normal
+    }
+}
+
 // MARK: - Cells
 
 /// A hosted SwiftUI cell. Clicks go to the table, not the hosted view, unless a cell is being
 /// edited; otherwise a hosting view can swallow the mouse-down that selects the row.
 final class MacTableCellView: NSTableCellView {
-    private let host = NSHostingView(rootView: MacTableCellRoot(content: .empty, environment: EnvironmentValues(), prominence: .standard))
+    private let host = NSHostingView(rootView: MacTableCellRoot(content: .empty, environment: EnvironmentValues(), selectedTextColor: nil))
     private(set) var editor: NSTextField?
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -545,10 +657,12 @@ final class MacTableCellView: NSTableCellView {
 
     private var content = MacTableCellContent.empty
     private var environment = EnvironmentValues()
+    private var selectedTextColor = Color.white
 
-    func show(_ content: MacTableCellContent, environment: EnvironmentValues) {
+    func show(_ content: MacTableCellContent, environment: EnvironmentValues, selectedTextColor: Color) {
         self.content = content
         self.environment = environment
+        self.selectedTextColor = selectedTextColor
         render()
     }
 
@@ -564,7 +678,7 @@ final class MacTableCellView: NSTableCellView {
         host.rootView = MacTableCellRoot(
             content: content,
             environment: environment,
-            prominence: backgroundStyle == .emphasized ? .increased : .standard
+            selectedTextColor: backgroundStyle == .emphasized ? selectedTextColor : nil
         )
     }
 
@@ -603,15 +717,22 @@ final class MacTableCellView: NSTableCellView {
     }
 }
 
+/// `selectedTextColor` is set on a selected row: text takes it, and marks and chips read the
+/// raised prominence to drop their own colours.
 struct MacTableCellRoot: View {
     let content: MacTableCellContent
     let environment: EnvironmentValues
-    let prominence: BackgroundProminence
+    let selectedTextColor: Color?
 
     var body: some View {
-        content
-            .environment(\.self, environment)
-            .environment(\.backgroundProminence, prominence)
+        if let selectedTextColor {
+            content
+                .foregroundStyle(selectedTextColor)
+                .environment(\.self, environment)
+                .environment(\.backgroundProminence, .increased)
+        } else {
+            content.environment(\.self, environment)
+        }
     }
 }
 
@@ -625,7 +746,7 @@ enum MacTableCellContent: View {
         case .empty:
             Color.clear
         case .photo(let row):
-            MacItemThumbnail(row: row, size: 28)
+            MacItemThumbnail(row: row, size: 30)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .cell(row, column, statusField, showStatusChip, isActive):
             MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)

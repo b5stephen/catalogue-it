@@ -56,6 +56,7 @@ struct MacItemTable: NSViewRepresentable {
         }
 
         let environment = context.environment
+        let palette = catalogue.palette(for: environment.colorScheme)
         context.coordinator.update(MacTableConfiguration(
             catalogue: catalogue,
             columns: columns,
@@ -73,6 +74,8 @@ struct MacItemTable: NSViewRepresentable {
             actions: actions,
             keys: keys,
             environment: environment,
+            selectionColor: NSColor(palette.tint),
+            selectedTextColor: palette.prefersDarkForeground ? Color.black.opacity(0.85) : .white,
             widthsKey: Self.customizationKeyPrefix + "\(catalogue.createdDate.timeIntervalSinceReferenceDate)"
         ))
     }
@@ -114,6 +117,7 @@ struct MacItemRow: Identifiable, Equatable {
 /// Takes the row, not the item: a view whose only input is the same model instance is not
 /// re-run, so the row's version is what makes an edited cell redraw.
 struct MacItemCell: View {
+    @Environment(\.backgroundProminence) private var prominence
     let row: MacItemRow
     let column: MacItemColumn
     let statusField: FieldDefinition?
@@ -136,12 +140,12 @@ struct MacItemCell: View {
     private func fieldContent(_ definition: FieldDefinition) -> some View {
         if definition == statusField {
             if showStatusChip, let label = definition.statusLabel(for: item.statusValue) {
-                FieldChipView(text: label, tint: definition.statusChipTint(for: item.statusValue))
+                FieldChipView(text: label, tint: prominence == .increased ? .white : definition.statusChipTint(for: item.statusValue))
             } else {
                 Text(item.displayValue(for: definition))
             }
         } else if definition.fieldType == .boolean {
-            MacBooleanMark(definition: definition, isOn: item.isOn(definition))
+            MacBooleanMark(definition: definition, isOn: item.isOn(definition), showsOff: true)
         } else {
             Text(item.displayValue(for: definition))
                 .monospacedDigit()

@@ -56,6 +56,11 @@ struct MacItemColumn: Identifiable, Hashable {
         }
     }
 
+    /// Past this the table scrolls sideways rather than squeezing every column to an ellipsis.
+    func minimumWidth(isFirst: Bool) -> CGFloat {
+        isFirst ? 140 : (field?.fieldType == .boolean ? 50 : 72)
+    }
+
     /// Numbers and dates read best trailing, as in Numbers and Finder.
     var alignment: Alignment {
         switch kind {
@@ -116,6 +121,46 @@ extension Catalogue {
         guard options.hiddenColumns != sorted else { return }
         options.hiddenColumns = sorted
         layoutOptions = options
+    }
+}
+
+// MARK: - Card Layout
+
+@MainActor
+extension Catalogue {
+    /// The column a card or preview puts first, as its title: the first visible one a summary
+    /// shows (status and icon fields show as a chip and badges instead).
+    var macTitleColumn: MacItemColumn? {
+        visibleMacColumns.first { $0.field?.isSummaryField == true }
+    }
+
+    /// The rest of a card's or preview's lines, in column order.
+    var macDetailColumns: [MacItemColumn] {
+        let titleID = macTitleColumn?.id
+        let statusID = statusField?.fieldID.uuidString
+        return visibleMacColumns.filter { column in
+            guard column.id != titleID, column.id != statusID else { return false }
+            return column.field?.showsIconBadge != true
+        }
+    }
+}
+
+@MainActor
+extension CatalogueItem {
+    func macTitle(in catalogue: Catalogue) -> String {
+        guard let field = catalogue.macTitleColumn?.field else { return String(localized: "Untitled Item") }
+        let text = displayValue(for: field)
+        return text.isEmpty ? String(localized: "Untitled Item") : text
+    }
+
+    /// An em dash for an empty value, so a card's lines stay aligned.
+    func macDisplayValue(for column: MacItemColumn) -> String {
+        let text: String
+        switch column.kind {
+        case .field(let definition): text = displayValue(for: definition)
+        case .dateAdded: text = createdDate.formatted(.dateTime.day().month(.abbreviated).year())
+        }
+        return text.isEmpty ? "—" : text
     }
 }
 

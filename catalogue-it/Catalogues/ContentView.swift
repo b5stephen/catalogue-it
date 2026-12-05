@@ -148,6 +148,15 @@ struct ContentView: View {
                 ContentUnavailableView("Select a Catalogue", systemImage: "square.grid.2x2")
             }
         }
+        .focusedSceneValue(\.macNewCatalogue) { showingAddCatalogue = true }
+        // A pop-out window sent its item back: show its catalogue, whose workspace takes it from there.
+        .onChange(of: MacPreviewRequests.shared.pending) { _, id in
+            guard let id,
+                  let item = modelContext.registeredModel(for: id) as CatalogueItem?,
+                  let catalogue = item.catalogue,
+                  catalogue != selectedCatalogue else { return }
+            selectedCatalogue = catalogue
+        }
     }
 #else
     /// Two columns, with the items pushed inside the leading one. Three don't work on iPad in

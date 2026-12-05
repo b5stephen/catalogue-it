@@ -16,6 +16,7 @@ struct MacCatalogueWorkspace: View {
     @Bindable var catalogue: Catalogue
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.openWindow) private var openWindow
     @State private var pagination = ItemPaginationController()
     @State private var selection: Set<PersistentIdentifier> = []
     @State private var selectionState = ItemSelectionState()
@@ -32,6 +33,8 @@ struct MacCatalogueWorkspace: View {
     @State private var showingColumns = false
     @State private var exportRequest: ExportRequest?
     @State private var pendingDeletion: Set<PersistentIdentifier> = []
+    @State private var isPreviewing = false
+    @State private var photoIndex = 0
 
     init(catalogue: Catalogue) {
         self.catalogue = catalogue
@@ -55,8 +58,38 @@ struct MacCatalogueWorkspace: View {
         return pagination.items.filter { selection.contains($0.persistentModelID) }
     }
 
+    /// The card follows the selection, as Quick Look follows Finder's.
+    private var previewItem: CatalogueItem? {
+        isPreviewing ? selectedItems.first : nil
+    }
+
     var body: some View {
         content
+            .overlay { previewOverlay }
+            .onKeyPress(.space) {
+                guard !selection.isEmpty else { return .ignored }
+                togglePreview()
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                guard isPreviewing else { return .ignored }
+                togglePreview()
+                return .handled
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                // The grids move by arrow, so they step photos with ⌥.
+                guard isPreviewing,
+                      catalogue.macViewMode == .table || press.modifiers.contains(.option)
+                else { return .ignored }
+                stepPhoto(press.key == .leftArrow ? -1 : 1)
+                return .handled
+            }
+            .onChange(of: selection) {
+                photoIndex = 0
+                if selection.isEmpty { isPreviewing = false }
+            }
+            .onChange(of: MacPreviewRequests.shared.pending, initial: true) { takePreviewRequest() }
+            .focusedSceneValue(\.macWorkspace, workspaceActions)
             .overlay {
                 if pagination.items.isEmpty && !pagination.isLoadingMore {
                     CatalogueEmptyStateView(
@@ -141,19 +174,105 @@ struct MacCatalogueWorkspace: View {
 
     @ViewBuilder
     private var content: some View {
+        let showStatusChip = statusTab == .all || statusTabs.isEmpty
         switch catalogue.macViewMode {
-        case .table, .cards, .gallery:
+        case .table:
             MacItemTable(
                 catalogue: catalogue,
                 items: pagination.items,
                 selection: $selection,
-                showStatusChip: statusTab == .all || statusTabs.isEmpty,
+                showStatusChip: showStatusChip,
                 onRowAppear: loadMoreIfNeeded,
-                onOpen: { _ in showingInspector = true },
+                onOpen: openInWindows,
                 actions: actions
             )
             .scrollContentBackground(.hidden)
+        case .cards:
+            MacItemCardsView(
+                catalogue: catalogue,
+                items: pagination.items,
+                selection: $selection,
+                showStatusChip: showStatusChip,
+                onRowAppear: loadMoreIfNeeded,
+                onOpen: openInWindows,
+                actions: actions
+            )
+        case .gallery:
+            MacItemGalleryView(
+                catalogue: catalogue,
+                items: pagination.items,
+                selection: $selection,
+                onRowAppear: loadMoreIfNeeded,
+                onOpen: openInWindows,
+                actions: actions
+            )
         }
+    }
+
+    // MARK: - Quick Look
+
+    @ViewBuilder
+    private var previewOverlay: some View {
+        if let item = previewItem {
+            MacItemPreviewCard(
+                catalogue: catalogue,
+                item: item,
+                photoIndex: $photoIndex,
+                placement: .floating(
+                    onClose: { togglePreview() },
+                    onPopOut: { openInWindows([item.persistentModelID]) }
+                )
+            )
+            .frame(width: 520)
+            .frame(maxHeight: 680)
+            // Thick material, not clear glass: the details have to read over a busy gallery.
+            .background(.thickMaterial)
+            .clipShape(.rect(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
+            .padding(32)
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
+        }
+    }
+
+    private func togglePreview() {
+        withAnimation(.snappy(duration: 0.2)) { isPreviewing.toggle() }
+    }
+
+    private func stepPhoto(_ step: Int) {
+        guard let item = previewItem else { return }
+        photoIndex = min(max(photoIndex + step, 0), max(item.photos.count - 1, 0))
+    }
+
+    /// Each in its own window; the inline card closes, as its item now has one.
+    private func openInWindows(_ ids: Set<PersistentIdentifier>) {
+        let ordered = pagination.items.map(\.persistentModelID).filter(ids.contains)
+        for id in ordered.prefix(10) {
+            openWindow(id: MacWindowID.item, value: id)
+        }
+        isPreviewing = false
+    }
+
+    /// A pop-out window sent its item back here.
+    private func takePreviewRequest() {
+        guard let id = MacPreviewRequests.shared.pending,
+              let item = modelContext.registeredModel(for: id) as CatalogueItem?,
+              item.catalogue == catalogue else { return }
+        MacPreviewRequests.shared.pending = nil
+        selection = [id]
+        withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+    }
+
+    private var workspaceActions: MacWorkspaceActions {
+        MacWorkspaceActions(
+            newItem: { showingAddItem = true },
+            viewMode: catalogue.macViewMode,
+            setViewMode: { catalogue.macViewMode = $0 },
+            toggleQuickLook: selection.isEmpty ? nil : { togglePreview() },
+            openInWindow: selection.isEmpty ? nil : { openInWindows(selection) },
+            isInspectorShown: showingInspector,
+            toggleInspector: { withAnimation { showingInspector.toggle() } }
+        )
     }
 
     /// Rows lay out lazily, so a row near the end coming into view pulls in the next page.
@@ -166,8 +285,11 @@ struct MacCatalogueWorkspace: View {
 
     private var actions: MacItemActions {
         MacItemActions(
-            open: { _ in showingInspector = true },
-            preview: { _ in },
+            open: openInWindows,
+            preview: { ids in
+                selection = ids
+                withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+            },
             share: share,
             delete: requestDelete
         )
@@ -186,9 +308,7 @@ struct MacCatalogueWorkspace: View {
                 HStack(spacing: 6) {
                     FlagFilterToggles(flagFields: flagFields, activeFlagIDs: $activeFlagIDs)
                 }
-                .toggleStyle(.button)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
+                .toggleStyle(FilterChipToggleStyle())
             }
             Spacer(minLength: 0)
             Text(countLabel)
@@ -324,4 +444,22 @@ struct MacCatalogueWorkspace: View {
     }
 }
 
+// MARK: - Filter Chip
+
+/// Filled when on: the system's button-style toggle barely changes on a tinted bar.
+private struct FilterChipToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .foregroundStyle(configuration.isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+                .background(configuration.isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.tint.opacity(0.12)), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}
 #endif

@@ -1,0 +1,82 @@
+//
+//  MacCommands.swift
+//  catalogue-it
+//
+
+#if os(macOS)
+import SwiftUI
+
+// MARK: - Workspace Actions
+
+/// What the menu bar can do in the key window's catalogue.
+struct MacWorkspaceActions {
+    var newItem: () -> Void
+    var viewMode: MacItemViewMode
+    var setViewMode: (MacItemViewMode) -> Void
+    /// `nil` with nothing selected.
+    var toggleQuickLook: (() -> Void)?
+    var openInWindow: (() -> Void)?
+    var isInspectorShown: Bool
+    var toggleInspector: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var macWorkspace: MacWorkspaceActions?
+    @Entry var macNewCatalogue: (() -> Void)?
+}
+
+// MARK: - Commands
+
+struct MacWorkspaceCommands: Commands {
+    @FocusedValue(\.macWorkspace) private var workspace
+    @FocusedValue(\.macNewCatalogue) private var newCatalogue
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Item") { workspace?.newItem() }
+                .keyboardShortcut("n")
+                .disabled(workspace == nil)
+            Button("New Catalogue…") { newCatalogue?() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(newCatalogue == nil)
+            Button("New Window") { openWindow(id: MacWindowID.main) }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+        }
+
+        CommandGroup(before: .sidebar) {
+            ForEach(MacItemViewMode.allCases) { mode in
+                Toggle(isOn: Binding(
+                    get: { workspace?.viewMode == mode },
+                    set: { if $0 { workspace?.setViewMode(mode) } }
+                )) {
+                    Text("as \(Text(mode.title))")
+                }
+                .keyboardShortcut(mode.shortcut)
+                .disabled(workspace == nil)
+            }
+            Divider()
+            Button("Quick Look") { workspace?.toggleQuickLook?() }
+                .keyboardShortcut("y")
+                .disabled(workspace?.toggleQuickLook == nil)
+            Button(workspace?.isInspectorShown == true ? "Hide Inspector" : "Show Inspector") {
+                workspace?.toggleInspector()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .disabled(workspace == nil)
+            Divider()
+        }
+
+        CommandMenu("Item") {
+            Button("Open in New Window") { workspace?.openInWindow?() }
+                .keyboardShortcut("o")
+                .disabled(workspace?.openInWindow == nil)
+        }
+    }
+}
+
+enum MacWindowID {
+    static let main = "main"
+    static let item = "item"
+}
+#endif

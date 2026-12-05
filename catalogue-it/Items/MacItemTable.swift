@@ -51,7 +51,10 @@ struct MacItemTable: View {
                     MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)
                         .onAppear { onRowAppear(row.item) }
                 }
-                .width(min: 44, ideal: column.idealWidth(isFirst: column.id == columns.first?.id))
+                .width(
+                    min: column.minimumWidth(isFirst: column.id == columns.first?.id),
+                    ideal: column.idealWidth(isFirst: column.id == columns.first?.id)
+                )
                 .customizationID(column.id)
                 .disabledCustomizationBehavior(.reorder)
                 .alignment(column.alignment == .trailing ? .trailing : .leading)

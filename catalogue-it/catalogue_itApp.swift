@@ -41,25 +41,42 @@ struct catalogue_itApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-                // Before anything touches the store: an inner modifier's onAppear and `.task` bodies run
-                // before an outer onAppear, and attaching after the backfill has written crashes its next
-                // save — see ModelContextUndoModifier.
-                .withModelContextUndoManager()
-                .onAppear { seedUITestDataIfNeeded() }
-                .task {
-                    BackgroundDeletionActor.resumePendingDeletions()
-                    await DerivedDataBackfill.runIfNeeded(in: sharedModelContainer.mainContext)
-                }
+#if os(macOS)
+        WindowGroup(id: MacWindowID.main) { mainWindowContent }
+            .modelContainer(sharedModelContainer)
+            .commands {
+                ImportCommands()
+                MacWorkspaceCommands()
+#if DEBUG
+                DebugCommands()
+#endif
+            }
+
+        // Read-only, so it needs no undo manager. Not restored: an item can be gone by next launch.
+        WindowGroup("Item", id: MacWindowID.item, for: PersistentIdentifier.self) { $itemID in
+            MacItemWindow(itemID: itemID)
         }
         .modelContainer(sharedModelContainer)
-        .commands {
-            ImportCommands()
-#if DEBUG
-            DebugCommands()
+        .defaultSize(width: 480, height: 660)
+        .restorationBehavior(.disabled)
+#else
+        WindowGroup { mainWindowContent }
+            .modelContainer(sharedModelContainer)
+            .commands { ImportCommands() }
 #endif
-        }
+    }
+
+    private var mainWindowContent: some View {
+        ContentView()
+            // Before anything touches the store: an inner modifier's onAppear and `.task` bodies run
+            // before an outer onAppear, and attaching after the backfill has written crashes its next
+            // save — see ModelContextUndoModifier.
+            .withModelContextUndoManager()
+            .onAppear { seedUITestDataIfNeeded() }
+            .task {
+                BackgroundDeletionActor.resumePendingDeletions()
+                await DerivedDataBackfill.runIfNeeded(in: sharedModelContainer.mainContext)
+            }
     }
 
     private func seedUITestDataIfNeeded() {

@@ -25,6 +25,9 @@ struct MacWorkspaceActions {
     var editCatalogue: () -> Void
     var showStatistics: () -> Void
     var showRecentlyDeleted: () -> Void
+    /// `nil` with nothing selected.
+    var bulkEdit: MacBulkEditActions?
+    var findReplace: () -> Void
 }
 
 /// A struct, not a bare closure, so the focused value can hold it without the macro's warning.
@@ -109,6 +112,13 @@ struct MacWorkspaceCommands: Commands {
             Button("Open in New Window") { workspace?.openInWindow?() }
                 .keyboardShortcut("o")
                 .disabled(workspace?.openInWindow == nil)
+            Divider()
+            if let bulkEdit = workspace?.bulkEdit {
+                MacBulkEditMenu(actions: bulkEdit)
+            }
+            Button("Find & Replace…") { workspace?.findReplace() }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(workspace == nil)
         }
     }
 }

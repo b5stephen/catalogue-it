@@ -101,6 +101,123 @@ final class ItemSelectionState {
         } != nil
     }
 
+    // MARK: Bulk edits
+
+    /// The last bulk edit, for the confirmation with its Undo button; cleared by the view.
+    var bulkToast: BulkEditToast?
+    /// Undo and redo writes run in order, after whatever came before them.
+    private var replayQueue: Task<Void, Never>?
+
+    /// Writes `transform` across `ids` as one undo step. Returns how many items changed, `nil`
+    /// if it failed or other work was running.
+    @discardableResult
+    func bulkEdit(
+        _ target: BulkEditTarget,
+        of ids: [PersistentIdentifier],
+        catalogueID: PersistentIdentifier,
+        container: ModelContainer,
+        undoManager: UndoManager?,
+        actionName: String,
+        transform: @escaping ItemBulkEditActor.Transform
+    ) async -> Int? {
+        await replayQueue?.value
+        let changes = await run { progress in
+            let task = Task.detached(priority: .userInitiated) {
+                try await ItemBulkEditActor(modelContainer: container)
+                    .apply(transform, to: target, of: ids, catalogueID: catalogueID, onProgress: progress)
+            }
+            return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        }
+        guard let changes else { return nil }
+        if !changes.isEmpty {
+            Self.redrawRows()
+            registerReplay(of: changes, restoringOld: true, target: target, catalogueID: catalogueID,
+                           container: container, undoManager: undoManager, actionName: actionName)
+            bulkToast = BulkEditToast(
+                message: changes.count == 1
+                    ? String(localized: "\(actionName) on 1 item")
+                    : String(localized: "\(actionName) on \(changes.count) items"),
+                actionName: actionName)
+        }
+        return changes.count
+    }
+
+    /// How many of `ids` `transform` would change, without writing.
+    func countChanges(
+        _ target: BulkEditTarget,
+        of ids: [PersistentIdentifier],
+        catalogueID: PersistentIdentifier,
+        container: ModelContainer,
+        transform: @escaping ItemBulkEditActor.Transform
+    ) async -> Int {
+        let task = Task.detached(priority: .userInitiated) {
+            try await ItemBulkEditActor(modelContainer: container)
+                .apply(transform, to: target, of: ids, catalogueID: catalogueID, dryRun: true).count
+        }
+        return (try? await task.value) ?? 0
+    }
+
+    /// Registers the step that writes back one side of `changes`; running it registers the
+    /// other side, so undo and redo alternate. Registered synchronously in the undo callback,
+    /// as `UndoManager` only files it as the redo there; the write itself follows on the actor.
+    private func registerReplay(
+        of changes: [PersistentIdentifier: BulkChange],
+        restoringOld: Bool,
+        target: BulkEditTarget,
+        catalogueID: PersistentIdentifier,
+        container: ModelContainer,
+        undoManager: UndoManager?,
+        actionName: String
+    ) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { state in
+            MainActor.assumeIsolated {
+                state.registerReplay(of: changes, restoringOld: !restoringOld, target: target, catalogueID: catalogueID,
+                                     container: container, undoManager: undoManager, actionName: actionName)
+                state.replay(changes, restoringOld: restoringOld, target: target, catalogueID: catalogueID, container: container)
+            }
+        }
+        undoManager.setActionName(actionName)
+    }
+
+    /// For tests: undo and redo return before their write lands.
+    func waitForReplays() async {
+        await replayQueue?.value
+    }
+
+    private func replay(
+        _ changes: [PersistentIdentifier: BulkChange],
+        restoringOld: Bool,
+        target: BulkEditTarget,
+        catalogueID: PersistentIdentifier,
+        container: ModelContainer
+    ) {
+        bulkToast = nil
+        let previous = replayQueue
+        replayQueue = Task {
+            await previous?.value
+            let ids = Array(changes.keys)
+            let task = Task.detached(priority: .userInitiated) {
+                try await ItemBulkEditActor(modelContainer: container).apply(
+                    { id, _ in restoringOld ? changes[id]?.old : changes[id]?.new },
+                    to: target, of: ids, catalogueID: catalogueID)
+            }
+            _ = try? await task.value
+            Self.redrawRows()
+        }
+    }
+
+    /// The actor's save merges into the main context without going through the setters, so
+    /// observation misses it and mounted rows keep showing the old values. The merge can land
+    /// after the actor returns, so the rows redraw again once it has.
+    private static func redrawRows() {
+        ThumbnailCacheState.shared.invalidateAll()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            ThumbnailCacheState.shared.invalidateAll()
+        }
+    }
+
     /// Runs `work`, showing progress if it takes a while. `nil` if it failed.
     private func run<Result: Sendable>(
         _ work: @escaping @Sendable (@escaping @Sendable (Int, Int) -> Void) async throws -> Result
@@ -125,3 +242,13 @@ final class ItemSelectionState {
         return try? await work { done, total in continuation.yield((done, total)) }
     }
 }
+
+// MARK: - Bulk Edit Toast
+
+struct BulkEditToast: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    /// Undo from the toast only while this is still the action on top.
+    let actionName: String
+}
+

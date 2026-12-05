@@ -16,6 +16,7 @@ struct MacItemActions {
     var share: (Set<PersistentIdentifier>) -> Void
     var duplicate: (Set<PersistentIdentifier>) -> Void
     var delete: (Set<PersistentIdentifier>) -> Void
+    var bulkEdit: (Set<PersistentIdentifier>) -> MacBulkEditActions
 }
 
 // MARK: - Context Menu
@@ -32,6 +33,8 @@ struct MacItemContextMenu: View {
             Divider()
             Button("Duplicate", systemImage: "plus.square.on.square") { actions.duplicate(ids) }
             Button("Share…", systemImage: "square.and.arrow.up") { actions.share(ids) }
+            Divider()
+            MacBulkEditMenu(actions: actions.bulkEdit(ids))
             Divider()
             Button(ids.count == 1 ? "Delete Item" : "Delete \(ids.count) Items", systemImage: "trash", role: .destructive) {
                 actions.delete(ids)

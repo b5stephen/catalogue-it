@@ -46,6 +46,10 @@ struct MacCatalogueWorkspace: View {
     @State private var pendingDeletion: Set<PersistentIdentifier> = []
     @State private var isPreviewing = false
     @State private var photoIndex = 0
+    /// ⌘A in the table picks the loaded rows; past them, a bulk edit takes every matching item.
+    @State private var selectsAllMatching = false
+    @State private var setFieldRequest: MacSetFieldRequest?
+    @State private var showingFindReplace = false
 
     init(catalogue: Catalogue) {
         self.catalogue = catalogue
@@ -109,7 +113,15 @@ struct MacCatalogueWorkspace: View {
             .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
             .toolbar { toolbarContent }
             .inspector(isPresented: $showingInspector) {
-                MacItemInspector(catalogue: catalogue, items: selectedItems)
+                MacItemInspector(
+                    catalogue: catalogue,
+                    items: selectedItems,
+                    count: selectionCount,
+                    isAllMatching: selectsAllMatching,
+                    bulkActions: bulkEditActions(for: selection),
+                    onAppendNotes: { appendNotes($0, to: selection) },
+                    onAddPhotos: { addPhotos($0, to: selection) }
+                )
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
             .onDeleteCommand { requestDelete(selection) }
@@ -181,6 +193,13 @@ struct MacCatalogueWorkspace: View {
                     )
                 }
             }
+            .overlay(alignment: .bottom) { bulkToast }
+            .sheet(item: $setFieldRequest) { request in
+                MacSetFieldForm(definition: request.definition, count: request.count) { value in
+                    bulkSet(request.definition, value, on: request.ids)
+                }
+            }
+            .sheet(isPresented: $showingFindReplace) { findReplaceSheet }
     }
 
     /// Split from `body` to keep each modifier chain within the type-checker's budget.
@@ -216,7 +235,10 @@ struct MacCatalogueWorkspace: View {
             }
             .onChange(of: pagination.items.count) { selectPending() }
             .task(id: fingerprint) { refreshStatusCounts() }
-            .onChange(of: pagination.totalCount) { refreshStatusCounts() }
+            .onChange(of: pagination.totalCount) {
+                refreshStatusCounts()
+                pruneSelection()
+            }
             // Any save can move an item between tabs, including a background bulk write.
             .task {
                 for await _ in NotificationCenter.default.notifications(named: ModelContext.didSave) {
@@ -231,6 +253,9 @@ struct MacCatalogueWorkspace: View {
             .onChange(of: selection) {
                 photoIndex = 0
                 if selection.isEmpty { isPreviewing = false }
+                let all = selection.count > 1 && selection.count == pagination.items.count
+                    && pagination.totalCount > selection.count
+                if selectsAllMatching != all { selectsAllMatching = all }
             }
             .onChange(of: MacPreviewRequests.shared.pending, initial: true) { takePreviewRequest() }
             .focusedSceneValue(\.macWorkspace, workspaceActions)
@@ -343,7 +368,9 @@ struct MacCatalogueWorkspace: View {
             showColumns: { showingColumns = true },
             editCatalogue: { showingEditCatalogue = true },
             showStatistics: { showingStats = true },
-            showRecentlyDeleted: { showingRecentlyDeleted = true }
+            showRecentlyDeleted: { showingRecentlyDeleted = true },
+            bulkEdit: selection.isEmpty ? nil : bulkEditActions(for: selection),
+            findReplace: { showingFindReplace = true }
         )
     }
 
@@ -364,7 +391,8 @@ struct MacCatalogueWorkspace: View {
             },
             share: share,
             duplicate: duplicate,
-            delete: requestDelete
+            delete: requestDelete,
+            bulkEdit: { bulkEditActions(for: $0) }
         )
     }
 
@@ -401,7 +429,7 @@ struct MacCatalogueWorkspace: View {
         let total = pagination.totalCount
         let items = total == 1 ? String(localized: "1 item") : String(localized: "\(total) items")
         guard selection.count > 1 else { return items }
-        return String(localized: "\(selection.count) of \(items) selected")
+        return String(localized: "\(selectionCount) of \(items) selected")
     }
 
     // MARK: - Toolbar
@@ -493,6 +521,156 @@ struct MacCatalogueWorkspace: View {
         Task {
             if await selectionState.softDelete(Array(ids), container: container) {
                 selection.subtract(ids)
+            }
+        }
+    }
+
+    // MARK: - Bulk Edits
+
+    /// An edit can move picked items out of the filter; they leave the selection with it.
+    private func pruneSelection() {
+        guard !selectsAllMatching, !selection.isEmpty else { return }
+        let loaded = Set(pagination.items.map(\.persistentModelID))
+        let kept = selection.intersection(loaded)
+        if kept != selection { selection = kept }
+    }
+
+    private var selectionCount: Int {
+        selectsAllMatching ? pagination.totalCount : selection.count
+    }
+
+    /// The items a bulk edit of `ids` takes: every matching one when all are picked.
+    private func resolveBulk(_ ids: Set<PersistentIdentifier>) async -> [PersistentIdentifier] {
+        guard selectsAllMatching, ids == selection else { return Array(ids) }
+        return await selectionState.resolve(
+            .matching(fingerprint, excluding: []), container: modelContext.container, current: fingerprint)
+    }
+
+    private func bulkEditActions(for ids: Set<PersistentIdentifier>) -> MacBulkEditActions {
+        let isWholeSelection = ids == selection
+        let count = isWholeSelection ? selectionCount : ids.count
+        return MacBulkEditActions(
+            catalogue: catalogue,
+            count: count,
+            flagState: { definition in
+                let states = Set(pagination.items.lazy
+                    .filter { ids.contains($0.persistentModelID) }
+                    .map { $0.isOn(definition) })
+                return states.count == 1 ? states.first : nil
+            },
+            set: { definition, value in bulkSet(definition, value, on: ids) },
+            showSetField: { definition in
+                setFieldRequest = MacSetFieldRequest(definition: definition, ids: ids, count: count)
+            },
+            fillDown: catalogue.macViewMode == .table && ids.count > 1 && !(selectsAllMatching && isWholeSelection)
+                ? { definition in fillDown(definition, in: ids) } : nil
+        )
+    }
+
+    private func bulkSet(_ definition: FieldDefinition, _ value: BulkFieldValue, on ids: Set<PersistentIdentifier>) {
+        let name = definition.name
+        let actionName: String
+        switch value {
+        case .bool(true): actionName = String(localized: "Turn On \(name)")
+        case .bool(false): actionName = String(localized: "Turn Off \(name)")
+        default: actionName = String(localized: "Set \(name)")
+        }
+        runBulk(.field(definition.fieldID), on: ids, actionName: actionName) { _, _ in value }
+    }
+
+    /// The topmost picked row's value, written to the rest.
+    private func fillDown(_ definition: FieldDefinition, in ids: Set<PersistentIdentifier>) {
+        let rows = pagination.items.filter { ids.contains($0.persistentModelID) }
+        guard let top = rows.first else { return }
+        let value = FieldValueDraft(item: top, definition: definition).bulkValue
+        let rest = Set(rows.dropFirst().map(\.persistentModelID))
+        runBulk(.field(definition.fieldID), on: rest, actionName: String(localized: "Fill Down \(definition.name)")) { _, _ in value }
+    }
+
+    private func appendNotes(_ text: String, to ids: Set<PersistentIdentifier>) {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        runBulk(.notes, on: ids, actionName: String(localized: "Append to Notes")) { _, current in
+            guard let notes = current.text else { return .text(line) }
+            return .text(notes + "\n" + line)
+        }
+    }
+
+    private func runBulk(
+        _ target: BulkEditTarget,
+        on ids: Set<PersistentIdentifier>,
+        actionName: String,
+        transform: @escaping ItemBulkEditActor.Transform
+    ) {
+        let container = modelContext.container
+        let catalogueID = catalogue.persistentModelID
+        Task {
+            let resolved = await resolveBulk(ids)
+            guard !resolved.isEmpty else { return }
+            await selectionState.bulkEdit(
+                target, of: resolved, catalogueID: catalogueID, container: container,
+                undoManager: undoManager, actionName: actionName, transform: transform)
+        }
+    }
+
+    /// Photos go after each item's own; not an undo step, as adding photos to one item isn't.
+    private func addPhotos(_ photos: [Data], to ids: Set<PersistentIdentifier>) {
+        Task {
+            for id in await resolveBulk(ids) {
+                guard let item = modelContext.model(for: id) as? CatalogueItem, item.deletedDate == nil else { continue }
+                _ = try? await ItemCreationService.appendPhotos(photos, to: item, in: catalogue, context: modelContext)
+            }
+        }
+    }
+
+    private var findReplaceSheet: some View {
+        let ids = selection
+        let scope = selection.isEmpty
+            ? String(localized: "all \(pagination.totalCount) items shown")
+            : selectionCount == 1 ? String(localized: "the selected item") : String(localized: "\(selectionCount) selected items")
+        let container = modelContext.container
+        let catalogueID = catalogue.persistentModelID
+        return MacFindReplaceSheet(
+            catalogue: catalogue,
+            scope: scope,
+            countMatches: { target, transform in
+                let resolved = await findReplaceIDs(ids)
+                return await selectionState.countChanges(
+                    target, of: resolved, catalogueID: catalogueID, container: container, transform: transform)
+            },
+            onReplace: { target, _, transform in
+                Task {
+                    let resolved = await findReplaceIDs(ids)
+                    guard !resolved.isEmpty else { return }
+                    await selectionState.bulkEdit(
+                        target, of: resolved, catalogueID: catalogueID, container: container,
+                        undoManager: undoManager, actionName: String(localized: "Replace"), transform: transform)
+                }
+            }
+        )
+    }
+
+    /// With nothing selected, everything the filters show.
+    private func findReplaceIDs(_ ids: Set<PersistentIdentifier>) async -> [PersistentIdentifier] {
+        guard ids.isEmpty else { return await resolveBulk(ids) }
+        return (try? await ItemSelection.matching(fingerprint, excluding: [])
+            .resolve(in: modelContext.container, current: fingerprint)) ?? []
+    }
+
+    @ViewBuilder
+    private var bulkToast: some View {
+        if let toast = selectionState.bulkToast {
+            MacBulkToast(toast: toast) {
+                if undoManager?.undoActionName == toast.actionName { undoManager?.undo() }
+                selectionState.bulkToast = nil
+            }
+            .padding(.bottom, 18)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .task(id: toast.id) {
+                try? await Task.sleep(for: .seconds(6))
+                if selectionState.bulkToast?.id == toast.id {
+                    withAnimation(.snappy) { selectionState.bulkToast = nil }
+                }
             }
         }
     }

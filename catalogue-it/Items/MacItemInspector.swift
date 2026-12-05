@@ -9,14 +9,20 @@ import SwiftData
 
 // MARK: - Mac Item Inspector
 
-/// Always editable: there is no edit mode. Each field commits on its own, through
-/// `ItemFieldEditService`, so every commit is one undo step.
+/// Always editable: there is no edit mode. Each field of one item commits on its own, through
+/// `ItemFieldEditService`; a change across several is one bulk edit. Either is one undo step.
 struct MacItemInspector: View {
     let catalogue: Catalogue
     let items: [CatalogueItem]
+    /// More than `items.count` when every matching item is selected, loaded or not.
+    let count: Int
+    let isAllMatching: Bool
+    let bulkActions: MacBulkEditActions
+    let onAppendNotes: (String) -> Void
+    let onAddPhotos: ([Data]) -> Void
 
     var body: some View {
-        switch items.count {
+        switch count {
         case 0:
             ContentUnavailableView(
                 "No Selection",
@@ -29,11 +35,9 @@ struct MacItemInspector: View {
                     .id(item.persistentModelID)
             }
         default:
-            ContentUnavailableView(
-                "\(items.count) Items Selected",
-                systemImage: "square.stack.3d.up",
-                description: Text("Editing several items at once is coming soon.")
-            )
+            MacMultiItemInspector(
+                catalogue: catalogue, items: items, count: count, isAllMatching: isAllMatching, actions: bulkActions,
+                onAppendNotes: onAppendNotes, onAddPhotos: onAddPhotos)
         }
     }
 }
@@ -258,16 +262,10 @@ private struct MacSingleItemInspector: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
             ForEach(booleanFields) { definition in
                 let id = definition.fieldID
-                MacFlagTile(
-                    definition: definition,
-                    isOn: Binding(
-                        get: { drafts[id]?.boolValue ?? false },
-                        set: { newValue in
-                            drafts[id]?.boolValue = newValue
-                            commit(id)
-                        }
-                    )
-                )
+                MacFlagTile(definition: definition, isOn: drafts[id]?.boolValue ?? false) {
+                    drafts[id]?.boolValue.toggle()
+                    commit(id)
+                }
             }
         }
         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
@@ -382,16 +380,19 @@ private struct MacInspectorThumb: View {
 
 // MARK: - Flag Tile
 
-private struct MacFlagTile: View {
+struct MacFlagTile: View {
     let definition: FieldDefinition
-    @Binding var isOn: Bool
+    let isOn: Bool
+    /// Some of several items have it: a dash, and turning it on sets it for all.
+    var isMixed = false
+    let action: () -> Void
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         let accent = definition.flagColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)
-        Button { isOn.toggle() } label: {
+        Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: definition.flagIconName ?? "checkmark.circle")
+                Image(systemName: isMixed ? "minus.circle" : definition.flagIconName ?? "checkmark.circle")
                     .symbolVariant(isOn ? .fill : .none)
                     .foregroundStyle(isOn ? accent : AnyShapeStyle(.secondary))
                 Text(definition.name)
@@ -408,7 +409,7 @@ private struct MacFlagTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(definition.name)
-        .accessibilityValue(isOn ? String(localized: "On") : String(localized: "Off"))
+        .accessibilityValue(isMixed ? String(localized: "Mixed") : isOn ? String(localized: "On") : String(localized: "Off"))
         .accessibilityAddTraits(.isToggle)
     }
 }

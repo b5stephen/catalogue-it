@@ -83,6 +83,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
     var editBeganAt: TimeInterval = 0
     /// An update that arrived mid-edit: a reload would take the editor's cell away.
     var hasDeferredUpdate = false
+    private var clipOriginX: CGFloat = 0
 
     private lazy var contextMenu: NSMenu = {
         let menu = NSMenu()
@@ -123,12 +124,24 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         tableView.menu = contextMenu
         tableView.headerView?.menu = headerMenu
         scrollView.documentView = tableView
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clipBoundsChanged(_:)),
+            name: NSView.boundsDidChangeNotification, object: scrollView.contentView
+        )
 
         Task { @MainActor [weak tableView] in
             guard let tableView else { return }
             tableView.window?.makeFirstResponder(tableView)
         }
         return scrollView
+    }
+
+    /// Row highlights are shaped to the visible part of the row, so a sideways scroll redraws them.
+    @objc private func clipBoundsChanged(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView, clip.bounds.minX != clipOriginX else { return }
+        clipOriginX = clip.bounds.minX
+        tableView.enumerateAvailableRowViews { rowView, _ in rowView.needsDisplay = true }
     }
 
     // MARK: Updating
@@ -604,8 +617,12 @@ final class MacTableRowView: NSTableRowView {
         didSet { if isHovered != oldValue { needsDisplay = true } }
     }
 
+    /// Inset from the visible part of the row: columns wider than the viewport would otherwise
+    /// cut off the rounded end.
     private var shape: NSBezierPath {
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 8, yRadius: 8)
+        let visible = visibleRect
+        let rect = visible.isEmpty ? bounds : NSRect(x: visible.minX, y: bounds.minY, width: visible.width, height: bounds.height)
+        return NSBezierPath(roundedRect: rect.insetBy(dx: 6, dy: 1), xRadius: 8, yRadius: 8)
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -758,9 +775,12 @@ enum MacTableCellContent: View {
                     }
                 }
                 .overlay {
+                    // Only ever on a selected row: drawn in its text colour and kept clear of the
+                    // highlight's edge.
                     if isActive {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(.tint, lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(.foreground.opacity(0.55), lineWidth: 1.5)
+                            .padding(.vertical, 4)
                     }
                 }
         }

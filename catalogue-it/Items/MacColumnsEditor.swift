@@ -12,6 +12,7 @@ import SwiftUI
 /// Both sync, so this is the one place to reorder: the table's own header drag is off.
 struct MacColumnsEditor: View {
     let catalogue: Catalogue
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let columns = catalogue.macColumns
@@ -50,6 +51,8 @@ struct MacColumnsEditor: View {
                 }
                 .help("Show every column, in field order")
                 Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding()

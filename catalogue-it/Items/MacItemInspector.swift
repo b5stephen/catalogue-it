@@ -52,6 +52,7 @@ private struct MacSingleItemInspector: View {
     @State private var notes = ""
     @State private var notesBaseline = ""
     @State private var isDropTargeted = false
+    @State private var photoIndex = 0
     @FocusState private var focus: InspectorFocus?
 
     private enum InspectorFocus: Hashable {
@@ -68,6 +69,20 @@ private struct MacSingleItemInspector: View {
 
     private var definitions: [FieldDefinition] { catalogue.sortedFieldDefinitions }
 
+    /// Shown as the heading rather than a row, as the cards and preview do.
+    private var titleField: FieldDefinition? {
+        catalogue.macTitleColumn?.field.flatMap { $0.fieldType == .text ? $0 : nil }
+    }
+
+    /// Yes/No fields, as tiles below the other fields.
+    private var booleanFields: [FieldDefinition] {
+        definitions.filter { $0.fieldType == .boolean && $0 != catalogue.statusField }
+    }
+
+    private var rowFields: [FieldDefinition] {
+        definitions.filter { $0 != titleField && ($0.fieldType != .boolean || $0 == catalogue.statusField) }
+    }
+
     var body: some View {
         let reloadKey = ReloadKey(
             modifiedDate: item.modifiedDate,
@@ -79,8 +94,18 @@ private struct MacSingleItemInspector: View {
             header
 
             Section {
-                ForEach(definitions) { definition in
-                    fieldRow(definition)
+                ForEach(rowFields) { definition in
+                    if definition == catalogue.statusField {
+                        statusRow(definition)
+                    } else {
+                        fieldRow(definition)
+                    }
+                }
+            }
+
+            if !booleanFields.isEmpty {
+                Section {
+                    flagTiles
                 }
             }
 
@@ -131,27 +156,56 @@ private struct MacSingleItemInspector: View {
 
     // MARK: Header
 
+    /// The photo large, the others as a filmstrip to pick from, then the name as the heading.
     @ViewBuilder
     private var header: some View {
         let photos = item.photos.sorted { $0.priority < $1.priority }
-        if photos.isEmpty {
-            Section {
-                Label("Drop photos here", systemImage: "photo.badge.plus")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-            }
-        } else {
-            Section {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(photos) { photo in
-                            MacInspectorPhoto(photo: photo)
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                if photos.isEmpty {
+                    Label("Drop photos here", systemImage: "photo.badge.plus")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 72)
+                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10, style: .continuous))
+                } else {
+                    let index = min(photoIndex, photos.count - 1)
+                    MacInspectorHero(photo: photos[index])
+                    if photos.count > 1 {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(photos.enumerated()), id: \.element.id) { offset, photo in
+                                    Button { photoIndex = offset } label: {
+                                        MacInspectorThumb(photo: photo, isSelected: offset == index)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
+                        .scrollIndicators(.never)
                     }
                 }
-                .scrollIndicators(.never)
+                titleView
             }
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        }
+    }
+
+    @ViewBuilder
+    private var titleView: some View {
+        if let titleField, drafts[titleField.fieldID] != nil {
+            let id = titleField.fieldID
+            TextField(titleField.name, text: Binding(
+                get: { drafts[id]?.textValue ?? "" },
+                set: { drafts[id]?.textValue = $0 }
+            ), prompt: Text(titleField.name), axis: .vertical)
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1...3)
+            .focused($focus, equals: .field(id))
+            .onSubmit { commit(id) }
+            .padding(.horizontal, 2)
         }
     }
 
@@ -173,6 +227,50 @@ private struct MacSingleItemInspector: View {
                 .focused($focus, equals: .field(id))
                 .onSubmit { commit(id) }
         }
+    }
+
+    /// A segmented control while the options fit across the inspector; a menu past that.
+    @ViewBuilder
+    private func statusRow(_ definition: FieldDefinition) -> some View {
+        let id = definition.fieldID
+        let options = definition.optionListOptions?.options ?? []
+        if definition.fieldType == .optionList, (2...3).contains(options.count), drafts[id] != nil {
+            LabeledContent(definition.name) {
+                MacSegmentedControl(
+                    segments: options.map { MacSegment(value: $0, label: $0) },
+                    selection: Binding(
+                        get: { drafts[id]?.textValue ?? "" },
+                        set: { newValue in
+                            drafts[id]?.textValue = newValue
+                            commit(id)
+                        }
+                    )
+                )
+                .accessibilityLabel(definition.name)
+            }
+        } else {
+            fieldRow(definition)
+        }
+    }
+
+    /// Two to a row; a tile lights in the flag's colour when on.
+    private var flagTiles: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+            ForEach(booleanFields) { definition in
+                let id = definition.fieldID
+                MacFlagTile(
+                    definition: definition,
+                    isOn: Binding(
+                        get: { drafts[id]?.boolValue ?? false },
+                        set: { newValue in
+                            drafts[id]?.boolValue = newValue
+                            commit(id)
+                        }
+                    )
+                )
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
     }
 
     private func commit(_ id: UUID) {
@@ -236,13 +334,37 @@ private struct MacSingleItemInspector: View {
     }
 }
 
-// MARK: - Photo
+// MARK: - Photos
 
-private struct MacInspectorPhoto: View {
+/// A photo that doesn't fill the frame sits on a blurred copy of itself rather than bars.
+private struct MacInspectorHero: View {
     let photo: ItemPhoto
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let image = (photo.thumbnailData ?? photo.imageData).asImage()
+        ZStack {
+            if let image {
+                image.resizable().scaledToFill().blur(radius: 24).opacity(0.6)
+                image.resizable().scaledToFit()
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 180)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
+        .accessibilityLabel(photo.caption ?? String(localized: "Photo"))
+    }
+}
+
+private struct MacInspectorThumb: View {
+    let photo: ItemPhoto
+    let isSelected: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Group {
             if let image = (photo.thumbnailData ?? photo.imageData).asImage() {
                 image.resizable().scaledToFill()
@@ -250,10 +372,44 @@ private struct MacInspectorPhoto: View {
                 Rectangle().fill(.quaternary)
             }
         }
-        .frame(width: 96, height: 96)
+        .frame(width: 44, height: 36)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.1)),
+                                    lineWidth: isSelected ? 2 : 0.5))
         .accessibilityLabel(photo.caption ?? String(localized: "Photo"))
+    }
+}
+
+// MARK: - Flag Tile
+
+private struct MacFlagTile: View {
+    let definition: FieldDefinition
+    @Binding var isOn: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let accent = definition.flagColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)
+        Button { isOn.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: definition.flagIconName ?? "checkmark.circle")
+                    .symbolVariant(isOn ? .fill : .none)
+                    .foregroundStyle(isOn ? accent : AnyShapeStyle(.secondary))
+                Text(definition.name)
+                    .lineLimit(1)
+                    .foregroundStyle(isOn ? .primary : .secondary)
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(isOn ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.clear), in: shape)
+            .overlay(shape.strokeBorder(isOn ? AnyShapeStyle(.tint.opacity(0.4)) : AnyShapeStyle(.separator), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(definition.name)
+        .accessibilityValue(isOn ? String(localized: "On") : String(localized: "Off"))
+        .accessibilityAddTraits(.isToggle)
     }
 }
 #endif

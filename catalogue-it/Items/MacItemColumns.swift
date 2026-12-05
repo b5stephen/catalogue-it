@@ -40,6 +40,19 @@ struct MacItemColumn: Identifiable, Hashable {
         if case .field(let definition) = kind { definition } else { nil }
     }
 
+    /// A Yes/No field with a flag icon gets a column as narrow as its mark, headed by the icon
+    /// rather than a truncated name. VoiceOver still reads the name.
+    private var isIconColumn: Bool {
+        field?.fieldType == .boolean && field?.flagIconName != nil
+    }
+
+    var header: Text {
+        if isIconColumn, let field, let icon = field.flagIconName {
+            return Text(Image(systemName: icon)).accessibilityLabel(field.name)
+        }
+        return Text(title)
+    }
+
     /// A starting width by content; the user's own widths are kept per Mac.
     func idealWidth(isFirst: Bool) -> CGFloat {
         if isFirst { return 240 }
@@ -51,23 +64,32 @@ struct MacItemColumn: Identifiable, Hashable {
             case .optionList: return 120
             case .number: return 80
             case .date: return 110
-            case .boolean: return 70
+            case .boolean: return isIconColumn ? 34 : 80
             }
         }
     }
 
     /// Past this the table scrolls sideways rather than squeezing every column to an ellipsis.
     func minimumWidth(isFirst: Bool) -> CGFloat {
-        isFirst ? 140 : (field?.fieldType == .boolean ? 50 : 72)
+        if isFirst { return 140 }
+        if isIconColumn { return 28 }
+        return field?.fieldType == .boolean ? 50 : 72
     }
 
-    /// Numbers and dates read best trailing, as in Numbers and Finder.
+    /// Numbers read best trailing, as in Numbers and Finder; a Yes/No mark sits centred.
     var alignment: Alignment {
-        switch kind {
-        case .field(let definition):
-            definition.fieldType == .number ? .trailing : .leading
-        case .dateAdded:
-            .leading
+        switch field?.fieldType {
+        case .number: .trailing
+        case .boolean: .center
+        default: .leading
+        }
+    }
+
+    var tableAlignment: TableColumnAlignment {
+        switch alignment {
+        case .trailing: .trailing
+        case .center: .center
+        default: .leading
         }
     }
 }

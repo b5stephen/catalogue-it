@@ -77,7 +77,7 @@ enum TestDataGenerator {
         let titleDef = FieldDefinition(name: "Title", fieldType: .text, priority: 0)
         let directorDef = FieldDefinition(name: "Director", fieldType: .text, priority: 1)
         let yearDef = FieldDefinition(name: "Year", fieldType: .number, priority: 2)
-        yearDef.fieldOptions = .number(NumberOptions(format: .number, precision: 0))
+        yearDef.fieldOptions = .number(NumberOptions(format: .number, precision: 0, usesGroupingSeparator: false))
         let ratingDef = FieldDefinition(name: "Rating", fieldType: .number, priority: 3)
         ratingDef.fieldOptions = .number(NumberOptions(format: .number, precision: 1))
         let watchedDef = FieldDefinition(name: "Watched", fieldType: .boolean, priority: 4)

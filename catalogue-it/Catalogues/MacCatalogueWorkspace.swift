@@ -25,6 +25,7 @@ struct MacCatalogueWorkspace: View {
     @State private var selectionState = ItemSelectionState()
     @State private var statusTab: StatusTab
     @State private var activeFlagIDs: Set<UUID> = []
+    @State private var statusCounts: [StatusTab: Int] = [:]
     @State private var searchText = ""
     @State private var appliedSearchText = ""
     @AppStorage("mac.inspectorShown") private var showingInspector = true
@@ -74,42 +75,7 @@ struct MacCatalogueWorkspace: View {
     }
 
     var body: some View {
-        content
-            .environment(\.macRecentlyAdded, recentlyAdded)
-            .onCopyCommand(perform: copySelection)
-            .onPasteCommand(of: [.fileURL, .image, .plainText], perform: paste)
-            .dropDestination(for: ImportedPhoto.self) { photos, _ in
-                takeDroppedPhotos(photos.map(\.data))
-            } isTargeted: { targeted in
-                withAnimation(.snappy(duration: 0.15)) { isDropTargeted = targeted }
-            }
-            .overlay { dropGlow }
-            .overlay { previewOverlay }
-            .onKeyPress(.space) {
-                guard !selection.isEmpty else { return .ignored }
-                togglePreview()
-                return .handled
-            }
-            .onKeyPress(.escape) {
-                guard isPreviewing else { return .ignored }
-                togglePreview()
-                return .handled
-            }
-            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-                // The grids move by arrow, so they step photos with ⌥.
-                guard isPreviewing,
-                      catalogue.macViewMode == .table || press.modifiers.contains(.option)
-                else { return .ignored }
-                stepPhoto(press.key == .leftArrow ? -1 : 1)
-                return .handled
-            }
-            .onChange(of: pagination.items.count) { selectPending() }
-            .onChange(of: selection) {
-                photoIndex = 0
-                if selection.isEmpty { isPreviewing = false }
-            }
-            .onChange(of: MacPreviewRequests.shared.pending, initial: true) { takePreviewRequest() }
-            .focusedSceneValue(\.macWorkspace, workspaceActions)
+        interactiveContent
             .overlay {
                 if pagination.items.isEmpty && !pagination.isLoadingMore && !isEntering {
                     CatalogueEmptyStateView(
@@ -137,10 +103,10 @@ struct MacCatalogueWorkspace: View {
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .catalogueGround(catalogue, glow: true, inSplitView: false)
+            .background { MacCatalogueWash(catalogue: catalogue) }
             .catalogueTint(catalogue)
             .navigationTitle(catalogue.name)
-            .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search \(catalogue.name)"))
+            .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
             .toolbar { toolbarContent }
             .inspector(isPresented: $showingInspector) {
                 MacItemInspector(catalogue: catalogue, items: selectedItems)
@@ -165,6 +131,9 @@ struct MacCatalogueWorkspace: View {
             }
             .onChange(of: statusTabs) { reconcileFilters() }
             .onChange(of: flagFields.map(\.fieldID)) { reconcileFilters() }
+            .sheet(isPresented: $showingColumns) {
+                MacColumnsEditor(catalogue: catalogue)
+            }
             .sheet(isPresented: $showingEditCatalogue) {
                 AddEditCatalogueView(catalogue: catalogue)
             }
@@ -214,11 +183,65 @@ struct MacCatalogueWorkspace: View {
             }
     }
 
+    /// Split from `body` to keep each modifier chain within the type-checker's budget.
+    private var interactiveContent: some View {
+        content
+            .environment(\.macRecentlyAdded, recentlyAdded)
+            .onCopyCommand(perform: copySelection)
+            .onPasteCommand(of: [.fileURL, .image, .plainText], perform: paste)
+            .dropDestination(for: ImportedPhoto.self) { photos, _ in
+                takeDroppedPhotos(photos.map(\.data))
+            } isTargeted: { targeted in
+                withAnimation(.snappy(duration: 0.15)) { isDropTargeted = targeted }
+            }
+            .overlay { dropGlow }
+            .overlay { previewOverlay }
+            .onKeyPress(.space) {
+                guard !selection.isEmpty else { return .ignored }
+                togglePreview()
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                guard isPreviewing else { return .ignored }
+                togglePreview()
+                return .handled
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                // The grids move by arrow, so they step photos with ⌥.
+                guard isPreviewing,
+                      catalogue.macViewMode == .table || press.modifiers.contains(.option)
+                else { return .ignored }
+                stepPhoto(press.key == .leftArrow ? -1 : 1)
+                return .handled
+            }
+            .onChange(of: pagination.items.count) { selectPending() }
+            .task(id: fingerprint) { refreshStatusCounts() }
+            .onChange(of: pagination.totalCount) { refreshStatusCounts() }
+            // Any save can move an item between tabs, including a background bulk write.
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: ModelContext.didSave) {
+                    refreshStatusCounts()
+                }
+            }
+            .task {
+                for await _ in NotificationCenter.default.notifications(named: .remoteChangesMerged) {
+                    refreshStatusCounts()
+                }
+            }
+            .onChange(of: selection) {
+                photoIndex = 0
+                if selection.isEmpty { isPreviewing = false }
+            }
+            .onChange(of: MacPreviewRequests.shared.pending, initial: true) { takePreviewRequest() }
+            .focusedSceneValue(\.macWorkspace, workspaceActions)
+    }
+
     // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
-        let showStatusChip = statusTab == .all || statusTabs.isEmpty
+        // Shown on a status tab too: the chip is how a row reads, not only a filter hint.
+        let showStatusChip = true
         switch catalogue.macViewMode {
         case .table:
             MacItemTable(
@@ -316,7 +339,11 @@ struct MacCatalogueWorkspace: View {
             toggleQuickLook: selection.isEmpty ? nil : { togglePreview() },
             openInWindow: selection.isEmpty ? nil : { openInWindows(selection) },
             isInspectorShown: showingInspector,
-            toggleInspector: { withAnimation { showingInspector.toggle() } }
+            toggleInspector: { withAnimation { showingInspector.toggle() } },
+            showColumns: { showingColumns = true },
+            editCatalogue: { showingEditCatalogue = true },
+            showStatistics: { showingStats = true },
+            showRecentlyDeleted: { showingRecentlyDeleted = true }
         )
     }
 
@@ -347,14 +374,17 @@ struct MacCatalogueWorkspace: View {
     private var filterBar: some View {
         HStack(spacing: 12) {
             if !statusTabs.isEmpty {
-                StatusTabBar(tabs: statusTabs, colorHex: catalogue.colorHex, selection: $statusTab)
-                    .fixedSize(horizontal: false, vertical: true)
+                MacSegmentedControl(
+                    segments: statusTabs.map { MacSegment(value: $0.tab, label: $0.label, count: statusCounts[$0.tab]) },
+                    selection: $statusTab
+                )
+                .accessibilityLabel("Status")
             }
             if !flagFields.isEmpty {
                 HStack(spacing: 6) {
                     FlagFilterToggles(flagFields: flagFields, activeFlagIDs: $activeFlagIDs)
                 }
-                .toggleStyle(FilterChipToggleStyle())
+                .toggleStyle(MacFilterTokenStyle())
             }
             Spacer(minLength: 0)
             Text(countLabel)
@@ -376,14 +406,14 @@ struct MacCatalogueWorkspace: View {
 
     // MARK: - Toolbar
 
+    /// The design's set, grouped so related buttons share a capsule. Catalogue-level commands
+    /// (Columns, Edit, Statistics, Recently Deleted) live in the menu bar instead.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button("New Item", systemImage: "plus", action: startEntry)
-                .help("Add an item to \(catalogue.name)")
+                .help("Add an item to \(catalogue.name) (⌘N)")
         }
-
-        ToolbarSpacer(.fixed, placement: .primaryAction)
 
         ToolbarItem(placement: .primaryAction) {
             Picker("View", selection: $catalogue.macViewMode) {
@@ -396,27 +426,13 @@ struct MacCatalogueWorkspace: View {
             .help("Show items as a table, cards or gallery")
         }
 
+        // One capsule: separate items each get their own glass.
         ToolbarItem(placement: .primaryAction) {
-            sortMenu
-        }
-
-        ToolbarItem(placement: .primaryAction) {
-            Button("Share", systemImage: "square.and.arrow.up") { share(selection) }
-                .help(selection.isEmpty ? "Share every item shown" : "Share the selected items")
-        }
-
-        ToolbarItem(placement: .primaryAction) {
-            Menu("More", systemImage: "ellipsis") {
-                Button("Columns…", systemImage: "tablecells") { showingColumns = true }
-                Divider()
-                Button("Edit Catalogue…", systemImage: "pencil") { showingEditCatalogue = true }
-                Button("Statistics", systemImage: "chart.bar") { showingStats = true }
-                Button("Recently Deleted", systemImage: "trash") { showingRecentlyDeleted = true }
+            ControlGroup {
+                sortMenu
+                Button("Share", systemImage: "square.and.arrow.up") { share(selection) }
+                    .help(selection.isEmpty ? "Share every item shown" : "Share the selected items")
             }
-            .popover(isPresented: $showingColumns, arrowEdge: .bottom) {
-                MacColumnsEditor(catalogue: catalogue)
-            }
-            .help("More options")
         }
 
         ToolbarSpacer(.flexible)
@@ -425,7 +441,7 @@ struct MacCatalogueWorkspace: View {
             Button("Inspector", systemImage: "sidebar.trailing") {
                 withAnimation { showingInspector.toggle() }
             }
-            .help(showingInspector ? "Hide the inspector" : "Show the inspector")
+            .help(showingInspector ? "Hide the inspector (⌥⌘I)" : "Show the inspector (⌥⌘I)")
         }
     }
 
@@ -619,31 +635,29 @@ struct MacCatalogueWorkspace: View {
         }
     }
 
+    /// What each segment would show with the current flags and search: a count per tab, each
+    /// one `fetchCount` on the status index.
+    private func refreshStatusCounts() {
+        guard !statusTabs.isEmpty else { return }
+        var counts: [StatusTab: Int] = [:]
+        for descriptor in statusTabs {
+            let tabFingerprint = FilterFingerprint(
+                catalogue: catalogue,
+                statusTab: descriptor.tab,
+                activeFlagIDs: Array(activeFlagIDs),
+                searchText: appliedSearchText
+            )
+            counts[descriptor.tab] = try? ItemQuery.matchingCount(fingerprint: tabFingerprint, context: modelContext)
+        }
+        if counts != statusCounts { statusCounts = counts }
+    }
+
     /// A tab or flag can disappear when the field is edited, here or on another device.
     private func reconcileFilters() {
         let resolved = catalogue.resolvedStatusTab(statusTab)
         if resolved != statusTab { statusTab = resolved }
         let live = Set(flagFields.map(\.fieldID))
         if !activeFlagIDs.isSubset(of: live) { activeFlagIDs.formIntersection(live) }
-    }
-}
-
-// MARK: - Filter Chip
-
-/// Filled when on: the system's button-style toggle barely changes on a tinted bar.
-private struct FilterChipToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            configuration.label
-                .font(.callout.weight(.medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .foregroundStyle(configuration.isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
-                .background(configuration.isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.tint.opacity(0.12)), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 #endif

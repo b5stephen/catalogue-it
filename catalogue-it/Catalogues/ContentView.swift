@@ -196,7 +196,7 @@ struct ContentView: View {
             Color.clear
         } else if let catalogue = selectedCatalogue {
 #if os(macOS)
-            placeholder.catalogueGround(catalogue, glow: true, inSplitView: false)
+            placeholder.background { MacCatalogueWash(catalogue: catalogue) }
 #else
             placeholder.catalogueGround(catalogue, glow: true, inSplitView: true)
 #endif
@@ -246,6 +246,8 @@ struct ContentView: View {
             }
         }
         .toolbar {
+            // The Mac has both in the File menu, keeping the sidebar's bar clear.
+#if !os(macOS)
             // Add first, as on the catalogue screen. All top level: on iOS 27 a narrow bar (an iPad
             // sidebar in portrait) moves the developer tools into an overflow menu before Add.
             ToolbarItem(placement: .primaryAction) {
@@ -254,8 +256,6 @@ struct ContentView: View {
                 }
             }
             .overflowsLast()
-#if !os(macOS)
-            // The Mac has it in the File menu, and the sidebar's bar has no room for it.
             ToolbarItem(placement: .primaryAction) {
                 Menu("Import", systemImage: "square.and.arrow.down") {
                     Button("Import from File…", systemImage: "doc") {

@@ -179,13 +179,14 @@ struct MacItemCardsView: View {
     var body: some View {
         let showPhotos = catalogue.layoutOptions.showPhotosInList
         let details = catalogue.macDetailColumns
-        let textHeight = 24 + CGFloat(details.count) * Self.lineHeight
+        let hasStatus = showStatusChip && catalogue.statusField != nil
+        let textHeight = 24 + CGFloat(details.count) * Self.lineHeight + (hasStatus ? 28 : 0)
         let height = max(textHeight, showPhotos ? Self.photoSize : 0) + 24
 
         MacItemGrid(
             items: items,
             selection: $selection,
-            minimumWidth: 300,
+            minimumWidth: 280,
             spacing: 12,
             onRowAppear: onRowAppear,
             onOpen: onOpen,
@@ -227,39 +228,49 @@ private struct MacItemCard: View {
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     ForEach(catalogue.iconBadgeFields.filter { item.isOn($0) }) { flag in
-                        if let icon = flag.flagIconName {
-                            Image(systemName: icon)
-                                .symbolVariant(.fill)
-                                .font(.caption)
-                                .foregroundStyle(flag.flagColor ?? .accentColor)
-                                .accessibilityLabel(flag.name)
-                        }
-                    }
-                    if showStatusChip, let status = catalogue.statusField,
-                       let label = status.statusLabel(for: item.statusValue) {
-                        FieldChipView(text: label, tint: status.statusChipTint(for: item.statusValue))
+                        MacBooleanMark(definition: flag, isOn: true)
+                            .font(.caption)
                     }
                 }
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 3) {
                     ForEach(details) { column in
-                        let value = item.macDisplayValue(for: column)
                         GridRow {
                             Text(column.title)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                            Text(value)
-                                .foregroundStyle(value == "—" ? .tertiary : .primary)
-                                .lineLimit(1)
-                                .monospacedDigit()
+                            detailValue(column)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
                 .font(.callout)
+                if showStatusChip, let status = catalogue.statusField,
+                   let label = status.statusLabel(for: item.statusValue) {
+                    Spacer(minLength: 0)
+                    FieldChipView(text: label, tint: status.statusChipTint(for: item.statusValue))
+                }
             }
         }
         .padding(12)
         .accessibilityElement(children: .combine)
+    }
+
+    /// A Yes/No line shows its mark, or a dash for No, so it lines up with the text values.
+    @ViewBuilder
+    private func detailValue(_ column: MacItemColumn) -> some View {
+        if let field = column.field, field.fieldType == .boolean {
+            if item.isOn(field) {
+                MacBooleanMark(definition: field, isOn: true)
+            } else {
+                Text(verbatim: "—").foregroundStyle(.tertiary)
+            }
+        } else {
+            let value = item.macDisplayValue(for: column)
+            Text(value)
+                .foregroundStyle(value == "—" ? .tertiary : .primary)
+                .lineLimit(1)
+                .monospacedDigit()
+        }
     }
 }
 
@@ -314,12 +325,8 @@ private struct MacGalleryTile: View {
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: 4) {
                         ForEach(catalogue.iconBadgeFields.filter { row.item.isOn($0) }) { flag in
-                            if let icon = flag.flagIconName {
-                                Image(systemName: icon)
-                                    .symbolVariant(.fill)
-                                    .font(.caption)
-                                    .foregroundStyle(flag.flagColor ?? .accentColor)
-                            }
+                            MacBooleanMark(definition: flag, isOn: true)
+                                .font(.caption)
                         }
                     }
                     .padding(6)

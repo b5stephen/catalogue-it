@@ -51,9 +51,9 @@ struct MacItemTable: View {
             }
 
             TableColumnForEach(columns) { column in
-                TableColumn(column.title, sortUsing: ItemColumnSort(key: column.sortKey)) { row in
+                TableColumn(column.header, sortUsing: ItemColumnSort(key: column.sortKey)) { row in
                     MacItemCell(row: row, column: column, statusField: statusField, showStatusChip: showStatusChip)
-                        .frame(maxWidth: .infinity, alignment: column.alignment == .trailing ? .trailing : .leading)
+                        .frame(maxWidth: .infinity, alignment: column.alignment)
                         .background {
                             if row.isNew {
                                 Rectangle().fill(.tint.opacity(0.18)).padding(.horizontal, -6).padding(.vertical, -4)
@@ -67,7 +67,7 @@ struct MacItemTable: View {
                 )
                 .customizationID(column.id)
                 .disabledCustomizationBehavior(.reorder)
-                .alignment(column.alignment == .trailing ? .trailing : .leading)
+                .alignment(column.tableAlignment)
             }
         } rows: {
             ForEach(rows) { row in
@@ -187,12 +187,7 @@ struct MacItemCell: View {
                 Text(item.displayValue(for: definition))
             }
         } else if definition.fieldType == .boolean {
-            if item.isOn(definition) {
-                Image(systemName: definition.flagIconName ?? "checkmark")
-                    .symbolVariant(definition.flagIconName == nil ? .none : .fill)
-                    .foregroundStyle(definition.flagColor ?? .accentColor)
-                    .accessibilityLabel(item.displayValue(for: definition))
-            }
+            MacBooleanMark(definition: definition, isOn: item.isOn(definition))
         } else {
             Text(item.displayValue(for: definition))
                 .monospacedDigit()

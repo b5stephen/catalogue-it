@@ -21,6 +21,10 @@ struct MacWorkspaceActions {
     var openInWindow: (() -> Void)?
     var isInspectorShown: Bool
     var toggleInspector: () -> Void
+    var showColumns: () -> Void
+    var editCatalogue: () -> Void
+    var showStatistics: () -> Void
+    var showRecentlyDeleted: () -> Void
 }
 
 /// A struct, not a bare closure, so the focused value can hold it without the macro's warning.
@@ -85,7 +89,20 @@ struct MacWorkspaceCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(workspace == nil)
+            Button("Columns…") { workspace?.showColumns() }
+                .disabled(workspace == nil)
             Divider()
+        }
+
+        CommandMenu("Catalogue") {
+            Button("Edit Catalogue…") { workspace?.editCatalogue() }
+                .keyboardShortcut("e", modifiers: [.command, .option])
+                .disabled(workspace == nil)
+            Button("Statistics") { workspace?.showStatistics() }
+                .disabled(workspace == nil)
+            Divider()
+            Button("Recently Deleted") { workspace?.showRecentlyDeleted() }
+                .disabled(workspace == nil)
         }
 
         CommandMenu("Item") {

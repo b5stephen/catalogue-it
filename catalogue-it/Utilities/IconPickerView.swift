@@ -481,8 +481,9 @@ private struct EmojiInput: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextView {
         let view = NSTextView()
+        // AppKit derives `supportsAdaptiveImageGlyph` (Genmoji) from rich text plus graphics.
         view.isRichText = true
-        view.supportsAdaptiveImageGlyph = true
+        view.importsGraphics = true
         view.drawsBackground = false
         view.delegate = context.coordinator
         context.coordinator.handledRequest = focusRequest

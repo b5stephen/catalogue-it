@@ -34,7 +34,7 @@ struct ExportSpreadsheetPreview: View {
                 }
             }
             .font(.caption.monospaced())
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: Layout.cornerRadius, style: .continuous))
+            .background(Color.secondaryGroupedBackground, in: .rect(cornerRadius: Layout.cornerRadius, style: .continuous))
             .clipShape(.rect(cornerRadius: Layout.cornerRadius, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Spreadsheet preview")

@@ -55,7 +55,9 @@ struct ItemListView<Header: View>: View {
         .listStyle(.plain)
         // The header can be a short spacer; the default minimum would pad it to a row.
         .environment(\.defaultMinListRowHeight, 0)
+#if os(iOS)
         .listRowSpacing(AppConstants.ItemCard.rowSpacing)
+#endif
         .contentMargins(.bottom, AppConstants.ItemCard.rowSpacing, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .scrollPosition($scrollPosition, anchor: .top)
@@ -103,7 +105,9 @@ struct ItemListView<Header: View>: View {
         .listStyle(.plain)
         // The header can be a short spacer; the default minimum would pad it to a row.
         .environment(\.defaultMinListRowHeight, 0)
+#if os(iOS)
         .listRowSpacing(AppConstants.ItemCard.rowSpacing)
+#endif
         .contentMargins(.bottom, AppConstants.ItemCard.rowSpacing, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .scrollPosition($scrollPosition, anchor: .top)

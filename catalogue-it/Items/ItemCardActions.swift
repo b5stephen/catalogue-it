@@ -25,7 +25,12 @@ extension View {
         shape: RoundedRectangle,
         isEnabled: Bool = true
     ) -> some View {
-        contentShape(.contextMenuPreview, shape)
+        self
+#if os(iOS)
+            .contentShape(.contextMenuPreview, shape)
+#else
+            .contentShape(shape)
+#endif
             .contextMenu {
                 if isEnabled {
                     Group {

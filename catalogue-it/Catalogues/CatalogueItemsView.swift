@@ -221,17 +221,23 @@ struct CatalogueItemsView<Header: View>: View {
         selectedCount == 1 ? "Delete 1 Item?" : "Delete \(selectedCount) Items?"
     }
 
+#if os(iOS)
+    private static var selectionBarPlacement: ToolbarItemPlacement { .bottomBar }
+#else
+    private static var selectionBarPlacement: ToolbarItemPlacement { .automatic }
+#endif
+
     /// The search field stays between the buttons, so filtering works while selecting.
     @ToolbarContentBuilder
     private var selectionBar: some ToolbarContent {
         let isDisabled = selectedCount == 0 || selection.isWorking
-        ToolbarItem(placement: .bottomBar) {
+        ToolbarItem(placement: Self.selectionBarPlacement) {
             Button("Share", systemImage: "square.and.arrow.up") { shareSelection() }
                 .accessibilityIdentifier("selectionShareButton")
                 .disabled(isDisabled)
         }
-        DefaultToolbarItem(kind: .search, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) {
+        DefaultToolbarItem(kind: .search, placement: Self.selectionBarPlacement)
+        ToolbarItem(placement: Self.selectionBarPlacement) {
             Button("Delete", systemImage: "trash", role: .destructive) { showingDeleteConfirmation = true }
                 .accessibilityIdentifier("selectionDeleteButton")
                 .disabled(isDisabled)

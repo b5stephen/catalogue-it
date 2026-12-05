@@ -3,9 +3,12 @@
 //  catalogue-it
 //
 
-#if os(iOS)
 import SwiftUI
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - Share Sheet Content
 
@@ -18,6 +21,29 @@ enum ShareSheetContent {
 }
 
 // MARK: - Share Sheet Anchor
+
+#if os(macOS)
+/// Shows the system share picker pointing at this view.
+struct ShareSheetAnchor: NSViewRepresentable {
+    @Binding var content: ShareSheetContent?
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let content else { return }
+        if case .itemProviders(let providers) = content, providers.isEmpty { return }
+        // Deferred a turn: state can't be written inside an update.
+        Task {
+            self.content = nil
+            let items: [Any] = switch content {
+            case .itemProviders(let providers): providers
+            case .file(let url): [url]
+            }
+            NSSharingServicePicker(items: items).show(relativeTo: nsView.bounds, of: nsView, preferredEdge: .minY)
+        }
+    }
+}
+#else
 
 /// `ShareLink` can't live in a `.secondaryAction` item: chosen from the bar's overflow menu it
 /// closes the menu and its own anchor, and on iOS 26 the share popover then aborts the app for

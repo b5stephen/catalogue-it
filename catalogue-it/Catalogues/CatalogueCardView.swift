@@ -113,7 +113,9 @@ private struct CatalogueCardGallery: View {
             }
         }
         .listStyle(.plain)
+#if os(iOS)
         .listRowSpacing(AppConstants.CatalogueCard.rowSpacing)
+#endif
     }
 }
 

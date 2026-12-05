@@ -5,7 +5,11 @@
 
 import SwiftUI
 import SwiftData
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - Export Composer
 
@@ -138,9 +142,11 @@ struct ExportComposerView: View {
                 header
                 form
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.groupedBackground)
             .navigationTitle("Share")
+#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+#endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -438,15 +444,45 @@ struct ExportComposerView: View {
                     try await SpreadsheetWriter(modelContainer: container).tsv(request, onProgress: progress)
                 },
                 then: { text in
+#if os(iOS)
                     UIPasteboard.general.string = text
+#else
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+#endif
                     didCopy = true
                 }
             )
             return
         }
+#if os(iOS)
         UIPasteboard.general.itemProviders = itemProviders(forCopy: true)
+#else
+        // NSPasteboard takes the objects themselves, not item providers.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(pasteboardObjects())
+#endif
         didCopy = true
     }
+
+#if os(macOS)
+    private func pasteboardObjects() -> [any NSPasteboardWriting] {
+        switch format {
+        case .spreadsheet, .data:
+            return []
+        case .message:
+            var objects: [any NSPasteboardWriting] = [messageText as NSString]
+            if attachesPhoto, let photoImage {
+                objects.append(NSImage(cgImage: photoImage, size: .zero))
+            }
+            return objects
+        case .card:
+            guard let card, let png = ItemShareCardRenderer.pngData(for: card),
+                  let image = NSImage(data: png) else { return [] }
+            return [image]
+        }
+    }
+#endif
 
     private func share() {
         switch format {
@@ -539,14 +575,20 @@ struct ExportComposerView: View {
         case .message:
             var providers = [NSItemProvider(object: messageText as NSString)]
             if attachesPhoto, let photoImage {
+#if os(iOS)
                 providers.append(NSItemProvider(object: UIImage(cgImage: photoImage)))
+#else
+                providers.append(NSItemProvider(object: NSImage(cgImage: photoImage, size: .zero)))
+#endif
             }
             return providers
         case .card:
             guard let card, let png = ItemShareCardRenderer.pngData(for: card) else { return [] }
+#if os(iOS)
             if forCopy, let image = UIImage(data: png) {
                 return [NSItemProvider(object: image)]
             }
+#endif
             let provider = NSItemProvider()
             let name = Self.fileName(for: ItemShareText.title(for: items[0], in: catalogue))
             provider.register(ItemShareCardFile(pngData: png, filename: name))

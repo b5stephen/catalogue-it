@@ -158,8 +158,13 @@ struct CatalogueDetailView: View {
         hasDetailColumn && verticalSizeClass == .compact
     }
 
+    /// Beside a detail column the system keeps the search button in the top bar whatever
+    /// placement or `visibilityPriority` is asked for; in select mode, in a narrow column (iPad
+    /// mini portrait), it folds Done into an overflow menu. So while selecting, the field moves
+    /// to the drawer under the bar.
     private var searchPlacement: SearchFieldPlacement {
-        drawsOwnSearchButton ? .navigationBarDrawer(displayMode: .automatic) : .automatic
+        drawsOwnSearchButton || (hasDetailColumn && selection.isSelecting)
+            ? .navigationBarDrawer(displayMode: .automatic) : .automatic
     }
 
     @ToolbarContentBuilder

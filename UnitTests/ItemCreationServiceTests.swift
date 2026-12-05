@@ -132,6 +132,56 @@ struct ItemCreationServiceTests {
         #expect(copy.deletedDate == nil)
     }
 
+    // MARK: - Copy to Another Catalogue
+
+    /// "title" in lower case and "Status" offering only "Owned", so name matching and an
+    /// option the target doesn't offer are both exercised.
+    private func makeTarget(_ fixture: Fixture) throws -> (Catalogue, FieldDefinition, FieldDefinition) {
+        let target = Catalogue(name: "Wanted")
+        fixture.context.insert(target)
+        let title = FieldDefinition(name: "title", fieldType: .text, priority: 0)
+        title.catalogue = target
+        fixture.context.insert(title)
+        let status = FieldDefinition(name: "Status", fieldType: .optionList, priority: 1, displayRole: .statusTabs)
+        status.fieldOptions = .optionList(OptionListOptions(options: ["Owned", "Sold"], defaultValue: "Sold"))
+        status.catalogue = target
+        fixture.context.insert(status)
+        try fixture.context.save()
+        return (target, title, status)
+    }
+
+    @Test func copyMatchesFieldsByNameAndKeepsTheSource() throws {
+        let fixture = try makeFixture()
+        let source = try makeItem(fixture, title: "Alien", photos: [try pngData(red: 0.4)], notes: "Boxed")
+        let (target, title, status) = try makeTarget(fixture)
+
+        let copy = try #require(try ItemCreationService.copy(
+            [source], to: target, context: fixture.context, undoManager: nil).first)
+
+        #expect(copy.catalogue == target)
+        #expect(copy.value(for: title)?.textValue == "Alien")
+        #expect(copy.value(for: status)?.textValue == "Owned")
+        #expect(copy.notes == "Boxed")
+        #expect(copy.photos.count == 1)
+        #expect(source.catalogue == fixture.catalogue)
+        #expect(source.deletedDate == nil)
+    }
+
+    @Test func anOptionTheTargetDoesNotOfferKeepsItsDefault() throws {
+        let fixture = try makeFixture()
+        var drafts = FieldValueDraft.newItemDrafts(for: fixture.catalogue, statusTab: .option("Wishlist"))
+        drafts[0].textValue = "Brazil"
+        let source = try ItemSaveService.save(
+            existing: nil, in: fixture.catalogue, notes: "", fieldDrafts: drafts, photoDrafts: [],
+            context: fixture.context).item
+        let (target, _, status) = try makeTarget(fixture)
+
+        let copy = try #require(try ItemCreationService.copy(
+            [source], to: target, context: fixture.context, undoManager: nil).first)
+
+        #expect(copy.value(for: status)?.textValue == "Sold")
+    }
+
     // MARK: - Photos
 
     @Test func eachImageMakesOneItemAndNonImagesAreSkipped() throws {

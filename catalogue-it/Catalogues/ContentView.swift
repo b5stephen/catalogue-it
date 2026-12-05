@@ -59,6 +59,13 @@ struct ContentView: View {
             selectedCatalogue = catalogue
         })
         .environment(\.importAction, ImportAction { importRequest = $0 })
+        .onChange(of: IntentNavigation.shared.pendingCatalogueID, initial: true) { _, id in
+            guard let id else { return }
+            IntentNavigation.shared.pendingCatalogueID = nil
+            if let catalogue = catalogues.first(where: { IntentStore.id(for: $0.createdDate) == id }) {
+                selectedCatalogue = catalogue
+            }
+        }
         // The menu bar suggests the open catalogue, which the sheet can still change.
         .focusedSceneValue(\.importAction, ImportAction { request in
             var request = request

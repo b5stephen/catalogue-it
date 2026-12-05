@@ -3,6 +3,7 @@
 //  UITests
 //
 
+#if os(iOS)
 import XCTest
 
 /// Deleting the seeded catalogue's single item, in select mode and from its card menu, and
@@ -103,3 +104,4 @@ final class SelectModeTests: XCTestCase {
         XCTAssertTrue(app.buttons["selectAllButton"].waitForExistence(timeout: 3))
     }
 }
+#endif

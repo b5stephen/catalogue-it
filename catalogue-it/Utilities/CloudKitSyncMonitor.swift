@@ -105,7 +105,7 @@ final class CloudKitSyncMonitor {
 
     /// Signed out, CloudKit posts an import event that starts and never finishes, which would
     /// leave the indicator on "Syncing…" forever.
-    private var accountAvailable = false
+    private(set) var accountAvailable = false
 
     private init() {}
 

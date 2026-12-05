@@ -3,6 +3,7 @@
 //  UITests
 //
 
+#if os(iOS)
 import XCTest
 
 /// Regression test for the back-button bug where `List(selection:)` in
@@ -67,3 +68,4 @@ final class NavigationTests: XCTestCase {
                        "Should NOT have jumped all the way back to the catalogue list")
     }
 }
+#endif

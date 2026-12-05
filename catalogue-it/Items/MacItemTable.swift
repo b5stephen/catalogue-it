@@ -25,8 +25,10 @@ struct MacItemTable: View {
     @State private var customization = TableColumnCustomization<MacItemRow>()
     @State private var hasLoadedCustomization = false
 
+    static let customizationKeyPrefix = "macTableColumns."
+
     private var customizationKey: String {
-        "macTableColumns.\(catalogue.createdDate.timeIntervalSinceReferenceDate)"
+        Self.customizationKeyPrefix + "\(catalogue.createdDate.timeIntervalSinceReferenceDate)"
     }
 
     var body: some View {
@@ -72,6 +74,7 @@ struct MacItemTable: View {
         } rows: {
             ForEach(rows) { row in
                 TableRow(row)
+                    .draggable(MacItemDrag(row: row.id, selection: selection))
             }
         }
         .tableStyle(.inset)

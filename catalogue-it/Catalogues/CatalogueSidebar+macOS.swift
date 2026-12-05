@@ -10,6 +10,8 @@ import SwiftData
 // MARK: - Catalogue Sidebar (macOS)
 
 struct MacCatalogueSidebar: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     let catalogues: [Catalogue]
     @Binding var selectedCatalogue: Catalogue?
     let onEdit: (Catalogue) -> Void
@@ -22,6 +24,9 @@ struct MacCatalogueSidebar: View {
                 ForEach(catalogues) { catalogue in
                     MacSidebarRow(catalogue: catalogue)
                         .tag(catalogue)
+                        .dropDestination(for: MacItemDrag.self) { drags, _ in
+                            copy(drags.flatMap(\.ids), to: catalogue)
+                        }
                         .contextMenu {
                             Button("Edit Catalogue…", systemImage: "pencil") { onEdit(catalogue) }
                             Divider()
@@ -33,6 +38,14 @@ struct MacCatalogueSidebar: View {
         }
         .listStyle(.sidebar)
         .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+    }
+
+    /// Items dropped on their own catalogue are refused: a copy there is Duplicate's job.
+    private func copy(_ ids: [PersistentIdentifier], to target: Catalogue) -> Bool {
+        let sources = ids.compactMap { modelContext.model(for: $0) as? CatalogueItem }
+            .filter { $0.deletedDate == nil && $0.catalogue != nil && $0.catalogue != target }
+        guard !sources.isEmpty else { return false }
+        return (try? ItemCreationService.copy(sources, to: target, context: modelContext, undoManager: undoManager)) != nil
     }
 }
 

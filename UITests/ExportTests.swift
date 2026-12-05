@@ -3,6 +3,7 @@
 //  UITests
 //
 
+#if os(iOS)
 import XCTest
 
 /// Drives the toolbar's Share… through to the share sheet, the one path
@@ -76,3 +77,4 @@ final class ExportTests: XCTestCase {
         entry.tap()
     }
 }
+#endif

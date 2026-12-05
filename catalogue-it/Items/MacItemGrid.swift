@@ -55,6 +55,7 @@ struct MacItemGrid<Cell: View>: View {
                             }
                             .contentShape(.rect)
                             .onTapGesture { click(row.id, in: rows) }
+                            .draggable(MacItemDrag(row: row.id, selection: selection))
                             .contextMenu {
                                 MacItemContextMenu(ids: isSelected ? selection : [row.id], actions: actions)
                             }

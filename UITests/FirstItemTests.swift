@@ -3,6 +3,7 @@
 //  UITests
 //
 
+#if os(iOS)
 import XCTest
 
 /// Creates a catalogue and adds its first item, checking the item is listed straight
@@ -57,3 +58,4 @@ final class FirstItemTests: XCTestCase {
         XCTAssertFalse(app.buttons["Cancel"].exists, "Add sheet should have dismissed")
     }
 }
+#endif

@@ -34,6 +34,7 @@ struct catalogue_itApp: App {
 
     init() {
         ThumbnailLoader.container = sharedModelContainer
+        IntentStore.container = sharedModelContainer
         BackgroundDeletionActor.container = sharedModelContainer
         SyncDiagnostics.load()
         RemoteChangeObserver.start(container: sharedModelContainer)
@@ -59,6 +60,11 @@ struct catalogue_itApp: App {
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 480, height: 660)
         .restorationBehavior(.disabled)
+
+        Settings {
+            MacSettingsView()
+                .modelContainer(sharedModelContainer)
+        }
 #else
         WindowGroup { mainWindowContent }
             .modelContainer(sharedModelContainer)

@@ -46,6 +46,38 @@ extension FieldValueDraft {
         return drafts
     }
 
+    /// `source`'s values carried into another catalogue's fields, matched by name. A field with
+    /// no match of the same type, or an option the target doesn't offer, keeps the new-item default.
+    static func copies(of source: CatalogueItem, from origin: Catalogue, into target: Catalogue) -> [FieldValueDraft] {
+        var byName: [String: FieldDefinition] = [:]
+        for definition in origin.sortedFieldDefinitions {
+            let key = definition.name.trimmingCharacters(in: .whitespaces).lowercased()
+            if byName[key] == nil { byName[key] = definition }
+        }
+        return newItemDrafts(for: target, statusTab: nil).map { draft in
+            let key = draft.fieldDefinition.name.trimmingCharacters(in: .whitespaces).lowercased()
+            guard let match = byName[key], match.fieldType == draft.fieldType else { return draft }
+            var copy = FieldValueDraft(item: source, definition: match)
+            copy = FieldValueDraft(fieldDefinition: draft.fieldDefinition, fieldType: draft.fieldType, copying: copy)
+            guard draft.fieldType == .optionList, !copy.textValue.isEmpty else { return copy }
+            let options = draft.fieldDefinition.optionListOptions?.options ?? []
+            guard let option = options.first(where: {
+                $0.compare(copy.textValue, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            }) else { return draft }
+            copy.textValue = option
+            return copy
+        }
+    }
+
+    /// The same values under another definition of the same type.
+    private init(fieldDefinition: FieldDefinition, fieldType: FieldType, copying other: FieldValueDraft) {
+        self.init(fieldDefinition: fieldDefinition, fieldType: fieldType)
+        textValue = other.textValue
+        numberValue = other.numberValue
+        dateValue = other.dateValue
+        boolValue = other.boolValue
+    }
+
     /// `source`'s values, for a duplicate.
     static func copies(of source: CatalogueItem, in catalogue: Catalogue) -> [FieldValueDraft] {
         catalogue.sortedFieldDefinitions.map { FieldValueDraft(item: source, definition: $0) }
@@ -96,6 +128,35 @@ enum ItemCreationService {
         cacheCovers(of: outcomes)
         let items = outcomes.map(\.item)
         registerUndo(creating: items, named: String(localized: "Duplicate"), context: context, undoManager: undoManager)
+        return items
+    }
+
+    /// New items in `target` with each source's values (matched by field name), notes and photos.
+    /// The sources stay where they are.
+    static func copy(
+        _ sources: [CatalogueItem],
+        to target: Catalogue,
+        context: ModelContext,
+        undoManager: UndoManager?,
+        now: Date = .now
+    ) throws -> [CatalogueItem] {
+        let outcomes = try context.withUndoRegistrationSuspended {
+            try sources.compactMap { source -> ItemSaveService.Outcome? in
+                guard let origin = source.catalogue else { return nil }
+                return try ItemSaveService.save(
+                    existing: nil,
+                    in: target,
+                    notes: source.notes ?? "",
+                    fieldDrafts: FieldValueDraft.copies(of: source, from: origin, into: target),
+                    photoDrafts: PhotoDraft.copies(of: source),
+                    context: context,
+                    now: now
+                )
+            }
+        }
+        cacheCovers(of: outcomes)
+        let items = outcomes.map(\.item)
+        registerUndo(creating: items, named: String(localized: "Copy to \(target.name)"), context: context, undoManager: undoManager)
         return items
     }
 

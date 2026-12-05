@@ -3,6 +3,7 @@
 //  UITests
 //
 
+#if os(iOS)
 import XCTest
 
 /// Tests the end-to-end flow of creating a new catalogue with one field of
@@ -113,3 +114,4 @@ final class CatalogueCreationTests: XCTestCase {
                       "Should return to New Catalogue form after adding the field")
     }
 }
+#endif

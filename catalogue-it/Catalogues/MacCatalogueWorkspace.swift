@@ -219,21 +219,21 @@ struct MacCatalogueWorkspace: View {
             }
             .overlay { dropGlow }
             .overlay { previewOverlay }
+            // The table takes these itself (`tableKeys`); here they would also reach a cell's
+            // AppKit editor's keys first.
             .onKeyPress(.space) {
-                guard !selection.isEmpty else { return .ignored }
+                guard !isTableMode, !selection.isEmpty else { return .ignored }
                 togglePreview()
                 return .handled
             }
             .onKeyPress(.escape) {
-                guard isPreviewing else { return .ignored }
+                guard !isTableMode, isPreviewing else { return .ignored }
                 togglePreview()
                 return .handled
             }
             .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                 // The grids move by arrow, so they step photos with ⌥.
-                guard isPreviewing,
-                      catalogue.macViewMode == .table || press.modifiers.contains(.option)
-                else { return .ignored }
+                guard !isTableMode, isPreviewing, press.modifiers.contains(.option) else { return .ignored }
                 stepPhoto(press.key == .leftArrow ? -1 : 1)
                 return .handled
             }
@@ -280,9 +280,9 @@ struct MacCatalogueWorkspace: View {
                 showStatusChip: showStatusChip,
                 onRowAppear: loadMoreIfNeeded,
                 onOpen: openInWindows,
-                actions: actions
+                actions: actions,
+                keys: tableKeys
             )
-            .scrollContentBackground(.hidden)
         case .cards:
             MacItemCardsView(
                 catalogue: catalogue,
@@ -384,6 +384,32 @@ struct MacCatalogueWorkspace: View {
               pagination.items.suffix(15).contains(where: { $0.persistentModelID == item.persistentModelID })
         else { return }
         pagination.loadMore(context: modelContext)
+    }
+
+    private var isTableMode: Bool { catalogue.macViewMode == .table }
+
+    /// The table is an AppKit first responder, so it hands these over rather than letting them
+    /// reach the `onKeyPress` and copy/paste handlers the grids rely on.
+    private var tableKeys: MacTableKeyActions {
+        MacTableKeyActions(
+            space: {
+                guard !selection.isEmpty else { return false }
+                togglePreview()
+                return true
+            },
+            escape: {
+                guard isPreviewing else { return false }
+                togglePreview()
+                return true
+            },
+            stepPhoto: { step in
+                guard isPreviewing else { return false }
+                stepPhoto(step)
+                return true
+            },
+            copy: copySelectionText,
+            paste: { paste([]) }
+        )
     }
 
     private var actions: MacItemActions {
@@ -794,8 +820,12 @@ struct MacCatalogueWorkspace: View {
     /// The selected rows as tab-separated text, visible columns in table order, under a header
     /// row so pasting them back here maps the columns by name.
     private func copySelection() -> [NSItemProvider] {
+        copySelectionText().map { [NSItemProvider(object: $0 as NSString)] } ?? []
+    }
+
+    private func copySelectionText() -> String? {
         let items = selectedItems
-        guard !items.isEmpty else { return [] }
+        guard !items.isEmpty else { return nil }
         let chosen: [ExportColumn] = catalogue.visibleMacColumns.map { column in
             if let field = column.field { .field(field.fieldID) } else { .dateAdded }
         }
@@ -806,7 +836,7 @@ struct MacCatalogueWorkspace: View {
             text += SpreadsheetEncoding.row(
                 SpreadsheetEncoding.cells(for: item, columns: columns, photoCount: 0, style: style), as: .tsv)
         }
-        return [NSItemProvider(object: text as NSString)]
+        return text
     }
 
     /// Image files or image data make items; text goes to the import sheet as spreadsheet rows.

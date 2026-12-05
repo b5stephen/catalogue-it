@@ -5,9 +5,11 @@
 
 #if os(macOS)
 import XCTest
+import AppKit
 
-/// The Mac's keyboard-only paths: ⌘N, Tab/Return and Esc in the entry row, ⌘Z, and ⌘A into the
-/// multi-item inspector. The seeded catalogue has one text field, Name, and one item.
+/// The Mac's keyboard paths: ⌘N, Tab/Return and Esc in the entry row, ⌘Z, ⌘A into the
+/// multi-item inspector, editing a cell in place and pasting down a column. The seeded catalogue
+/// has one text field, Name, and one item.
 @MainActor
 final class MacKeyboardFlowTests: XCTestCase {
     var app: XCUIApplication!
@@ -71,6 +73,33 @@ final class MacKeyboardFlowTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["2 Items"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Changes apply to every selected item."].exists)
+    }
+
+    func testDoubleClickEditsACellInPlaceAndUndoRestoresIt() throws {
+        itemText("Test Item").doubleClick()
+        // The editor opens with its text selected, so typing replaces it.
+        app.typeText("Edited Item\r")
+
+        XCTAssertTrue(itemText("Edited Item").waitForExistence(timeout: 3))
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(itemText("Test Item").waitForExistence(timeout: 3))
+    }
+
+    func testPasteFillsTheClickedColumnOfEachSelectedRow() throws {
+        addWithEntryRow(["Second Item"])
+        XCTAssertTrue(itemText("Second Item").waitForExistence(timeout: 3))
+
+        // The click outlines the Name column; ⌘A then picks both rows.
+        itemText("Test Item").click()
+        app.typeKey("a", modifierFlags: .command)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Pasted One\nPasted Two", forType: .string)
+        app.typeKey("v", modifierFlags: .command)
+
+        XCTAssertTrue(itemText("Pasted One").waitForExistence(timeout: 3))
+        XCTAssertTrue(itemText("Pasted Two").exists)
+        XCTAssertFalse(itemText("Second Item").exists)
     }
 }
 #endif

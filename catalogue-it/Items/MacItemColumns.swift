@@ -85,11 +85,11 @@ struct MacItemColumn: Identifiable, Hashable {
         }
     }
 
-    var tableAlignment: TableColumnAlignment {
+    var textAlignment: NSTextAlignment {
         switch alignment {
-        case .trailing: .trailing
+        case .trailing: .right
         case .center: .center
-        default: .leading
+        default: .left
         }
     }
 }
@@ -285,14 +285,4 @@ extension Catalogue {
     }
 }
 
-// MARK: - Sort Comparator
-
-/// Carries a column's sort key through `Table`'s sort order. The store already returns rows
-/// sorted, so it never reorders anything itself.
-struct ItemColumnSort: SortComparator, Hashable {
-    let key: String
-    var order: SortOrder = .forward
-
-    func compare(_ lhs: MacItemRow, _ rhs: MacItemRow) -> ComparisonResult { .orderedSame }
-}
 #endif

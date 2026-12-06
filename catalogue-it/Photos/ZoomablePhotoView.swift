@@ -18,6 +18,26 @@ struct ZoomablePhotoView: View {
     let imageData: Data
     @Binding var isZoomed: Bool
     @Binding var isPinching: Bool
+    /// Off where a double-click already means something else (the Mac preview card opens the
+    /// photo's window with it); pinch still zooms.
+    var doubleTapZooms = true
+
+    init(imageData: Data, isZoomed: Binding<Bool>, isPinching: Binding<Bool>, doubleTapZooms: Bool = true) {
+        self.imageData = imageData
+        _isZoomed = isZoomed
+        _isPinching = isPinching
+        self.doubleTapZooms = doubleTapZooms
+    }
+
+    /// An image the caller already decoded, with its pixel size; `imageData` isn't read.
+    init(image: Image, naturalSize: CGSize, isZoomed: Binding<Bool>, isPinching: Binding<Bool>, doubleTapZooms: Bool = true) {
+        self.imageData = Data()
+        _isZoomed = isZoomed
+        _isPinching = isPinching
+        self.doubleTapZooms = doubleTapZooms
+        _loadedImage = State(initialValue: image)
+        _imageNaturalSize = State(initialValue: naturalSize)
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -58,15 +78,14 @@ struct ZoomablePhotoView: View {
                                     .contentShape(Rectangle())
                                     .gesture(panGesture(in: geometry.size))
                                     .onTapGesture(count: 2) { location in
+                                        guard doubleTapZooms else { return }
                                         handleDoubleTap(at: location, in: geometry.size)
                                     }
                             }
                         }
-                        .onTapGesture(count: 2) { location in
+                        .modifier(DoubleTapToZoom(isEnabled: doubleTapZooms) { location in
                             handleDoubleTap(at: location, in: geometry.size)
-                        }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel("Photo, double-tap to zoom")
+                        })
                 } else {
                     Rectangle()
                         .fill(.secondary.opacity(0.2))
@@ -89,6 +108,7 @@ struct ZoomablePhotoView: View {
             }
         }
         .task(id: imageData) {
+            guard !imageData.isEmpty else { return }
             let data = imageData
 #if os(iOS)
             let result = await Task.detached(priority: .userInitiated) {
@@ -224,5 +244,23 @@ struct ZoomablePhotoView: View {
             width: min(max(offset.width, -maxX), maxX),
             height: min(max(offset.height, -maxY), maxY)
         )
+    }
+}
+
+/// Leaves taps alone when off, so a parent's own double-tap still receives them.
+private struct DoubleTapToZoom: ViewModifier {
+    let isEnabled: Bool
+    let action: (CGPoint) -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .onTapGesture(count: 2, perform: action)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Photo, double-tap to zoom")
+        } else {
+            content
+                .accessibilityLabel("Photo")
+        }
     }
 }

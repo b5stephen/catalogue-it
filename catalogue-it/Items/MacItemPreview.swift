@@ -121,6 +121,8 @@ private struct MacPreviewPhotos: View {
     let item: CatalogueItem
     @Binding var index: Int
     @State private var images: [NSImage] = []
+    @State private var isZoomed = false
+    @State private var isPinching = false
     @State private var loadedKey: ThumbnailKey?
 
     var body: some View {
@@ -140,7 +142,14 @@ private struct MacPreviewPhotos: View {
                     .frame(height: 320)
                     .frame(maxWidth: .infinity)
                     .overlay { MacPhotoBackdrop(image: Image(nsImage: current)) }
-                    .overlay { Image(nsImage: current).resizable().scaledToFit() }
+                    .overlay {
+                        // Pinch to zoom; double-click stays "open in a window".
+                        ZoomablePhotoView(
+                            image: Image(nsImage: current), naturalSize: current.size,
+                            isZoomed: $isZoomed, isPinching: $isPinching, doubleTapZooms: false
+                        )
+                        .id(min(max(index, 0), images.count - 1))
+                    }
                     .clipped()
                     .contentShape(.rect)
                     .macOpensPhotoWindow(item: item, index: min(max(index, 0), images.count - 1))

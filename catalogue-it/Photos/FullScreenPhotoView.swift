@@ -18,14 +18,14 @@ struct FullScreenPhotoView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedIndex: Int
 
-#if os(iOS)
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    // Set by ZoomablePhotoView; gates paging and dismiss.
+    // Set by ZoomablePhotoView; gates paging (and dismiss on iOS).
     @State private var isZoomed = false
 
     // Gates dismiss separately: isZoomed is still false while a pinch is leaving 1×.
     @State private var isPinching = false
+
+#if os(iOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var dismissOffset: CGFloat = 0
     @State private var dismissProgress: CGFloat = 0 // 0 = fully presented, 1 = dismissed
@@ -203,9 +203,13 @@ struct FullScreenPhotoView: View {
                         ScrollView(.horizontal) {
                             HStack(spacing: 0) {
                                 ForEach(photos.enumerated(), id: \.element.id) { index, photo in
-                                    MacOSPhotoPage(photo: photo)
-                                        .frame(width: proxy.size.width, height: proxy.size.height)
-                                        .id(index)
+                                    ZoomablePhotoView(
+                                        imageData: photo.imageData,
+                                        isZoomed: $isZoomed,
+                                        isPinching: $isPinching
+                                    )
+                                    .frame(width: proxy.size.width, height: proxy.size.height)
+                                    .id(index)
                                 }
                             }
                             .scrollTargetLayout()
@@ -216,6 +220,7 @@ struct FullScreenPhotoView: View {
                             get: { selectedIndex as Int? },
                             set: { if let i = $0 { selectedIndex = i } }
                         ))
+                        .scrollDisabled(isZoomed || isPinching)
                         // As on iOS, scrollPosition(id:) alone doesn't open on a later photo.
                         .onChange(of: initialIndex, initial: true) { _, index in
                             scrollProxy.scrollTo(index, anchor: .center)
@@ -223,14 +228,9 @@ struct FullScreenPhotoView: View {
                     }
                 }
             }
+            // The window's own close button replaces iOS's ✕; Esc still closes it.
+            .onExitCommand { dismiss() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") {
-                        dismiss()
-                    }
-                    .keyboardShortcut(.cancelAction)
-                }
-
                 if selectedIndex < photos.count {
                     ToolbarItem(placement: .confirmationAction) {
                         ShareLink(
@@ -263,39 +263,6 @@ struct FullScreenPhotoView: View {
 #endif
 
 }
-
-// MARK: - macOS Photo Page
-
-#if os(macOS)
-private struct MacOSPhotoPage: View {
-    let photo: ItemPhoto
-    @State private var loadedImage: Image?
-
-    var body: some View {
-        Group {
-            if let loadedImage {
-                loadedImage
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                Rectangle()
-                    .fill(.secondary.opacity(0.2))
-                    .overlay {
-                        Image(systemName: "photo")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                    }
-            }
-        }
-        .task(id: photo.persistentModelID) {
-            let data = photo.imageData
-            loadedImage = await Task.detached(priority: .userInitiated) {
-                NSImage(data: data).map { Image(nsImage: $0) }
-            }.value
-        }
-    }
-}
-#endif
 
 // MARK: - Photo Transferable
 

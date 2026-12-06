@@ -20,6 +20,9 @@ struct ContentView: View {
 #if os(macOS)
     @State private var selectedCatalogue: Catalogue?
     @State private var quickLookHost = MacQuickLookHost()
+    @State private var detailRouter = MacDetailRouter()
+    /// A catalogue switch held back while the editor has unsaved changes.
+    @State private var pendingSwitch: (catalogue: Catalogue?, edit: Bool)?
 #else
     /// Empty on the catalogue list, one catalogue on its items. `selectedCatalogue` derives from
     /// it so every writer sets one piece of state.
@@ -97,6 +100,11 @@ struct ContentView: View {
 #if os(macOS)
         .onChange(of: selectedCatalogue) {
             selectedItem = nil
+            // Import, intents and pop-out windows set the catalogue directly; the main area
+            // goes back to the items unless it is this catalogue's editor.
+            if detailRouter.editor?.catalogue != selectedCatalogue {
+                detailRouter.showItems()
+            }
         }
 #else
         // Back to the catalogue list keeps the open item: losing it on every Back was jarring.
@@ -150,13 +158,45 @@ struct ContentView: View {
             sidebarContent
         } detail: {
             if let catalogue = selectedCatalogue {
-                MacCatalogueWorkspace(catalogue: catalogue)
-                    .id(catalogue.persistentModelID)
+                Group {
+                    switch detailRouter.route {
+                    case .items:
+                        MacCatalogueWorkspace(catalogue: catalogue)
+                    case .editor(let model):
+                        MacCatalogueEditor(model: model) { detailRouter.showItems() }
+                    case .recentlyDeleted:
+                        MacRecentlyDeletedView(catalogue: catalogue) { detailRouter.showItems() }
+                    }
+                }
+                .id(catalogue.persistentModelID)
             } else if !catalogues.isEmpty {
                 ContentUnavailableView("Select a Catalogue", systemImage: "square.grid.2x2")
             }
         }
         .environment(\.macQuickLookHost, quickLookHost)
+        .environment(\.macDetailRouter, detailRouter)
+        .alert(
+            "Save changes to “\(detailRouter.editor?.catalogue?.name ?? "")”?",
+            isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } })
+        ) {
+            Button("Save") {
+                guard let pending = pendingSwitch, let editor = detailRouter.editor else { return }
+                pendingSwitch = nil
+                Task {
+                    await editor.save(in: modelContext)
+                    switchCatalogue(to: pending.catalogue, edit: pending.edit)
+                }
+            }
+            .disabled(detailRouter.editor?.canSave != true)
+            Button("Don't Save", role: .destructive) {
+                guard let pending = pendingSwitch else { return }
+                pendingSwitch = nil
+                switchCatalogue(to: pending.catalogue, edit: pending.edit)
+            }
+            Button("Cancel", role: .cancel) { pendingSwitch = nil }
+        } message: {
+            Text("Your changes to this catalogue haven't been saved.")
+        }
         .overlay {
             if let card = quickLookHost.card {
                 MacFloatingPreviewLayer(card: card)
@@ -172,6 +212,28 @@ struct ContentView: View {
                   let catalogue = item.catalogue,
                   catalogue != selectedCatalogue else { return }
             selectedCatalogue = catalogue
+        }
+    }
+
+    /// Asks first when the editor has unsaved changes. `edit` opens the editor on arrival.
+    private func requestSwitch(to catalogue: Catalogue?, edit: Bool = false) {
+        if catalogue == selectedCatalogue {
+            if edit, let catalogue, detailRouter.editor == nil { detailRouter.edit(catalogue) }
+            return
+        }
+        if detailRouter.hasUnsavedEdits {
+            pendingSwitch = (catalogue, edit)
+        } else {
+            switchCatalogue(to: catalogue, edit: edit)
+        }
+    }
+
+    private func switchCatalogue(to catalogue: Catalogue?, edit: Bool) {
+        selectedCatalogue = catalogue
+        if edit, let catalogue {
+            detailRouter.edit(catalogue)
+        } else {
+            detailRouter.showItems()
         }
     }
 #else
@@ -228,11 +290,20 @@ struct ContentView: View {
 #if os(macOS)
             MacCatalogueSidebar(
                 catalogues: catalogues,
-                selectedCatalogue: $selectedCatalogue,
-                onEdit: { catalogueToEdit = $0 },
+                selectedCatalogue: Binding(get: { selectedCatalogue }, set: { requestSwitch(to: $0) }),
+                onEdit: { requestSwitch(to: $0, edit: true) },
                 onDelete: { requestDelete($0) },
                 onMove: moveCatalogues
             )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !catalogues.isEmpty {
+                    Button("New Catalogue", systemImage: "plus.circle") { showingAddCatalogue = true }
+                        .buttonStyle(.borderless)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                }
+            }
 #else
             CatalogueSidebar(
                 catalogues: catalogues,
@@ -293,14 +364,23 @@ struct ContentView: View {
 #endif
         }
         .sheet(isPresented: $showingAddCatalogue) {
+#if os(macOS)
+            MacNewCatalogueSheet(
+                nextPriority: catalogues.count,
+                existingColorHexes: catalogues.map(\.colorHex)
+            ) { requestSwitch(to: $0, edit: true) }
+#else
             AddEditCatalogueView(
                 nextPriority: catalogues.count,
                 existingColorHexes: catalogues.map(\.colorHex)
             )
+#endif
         }
+#if !os(macOS)
         .sheet(item: $catalogueToEdit) { catalogue in
             AddEditCatalogueView(catalogue: catalogue, nextPriority: catalogues.count)
         }
+#endif
 #if DEBUG
         .focusedSceneValue(\.debugActions, DebugActions(
             onLoadTestData: { showingSeedSheet = true },

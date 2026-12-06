@@ -23,7 +23,6 @@ struct FieldEditorView: View {
     @State private var draft: FieldDefinitionDraft
     private let initialDraft: FieldDefinitionDraft
     @State private var newOptionText: String = ""
-    @FocusState private var isAddOptionFocused: Bool
 
     init(existingNames: [String] = [], previewContext: FieldPreviewContext = FieldPreviewContext(), onAdd: @escaping (FieldDefinitionDraft) -> Void) {
         self.existingNames = existingNames
@@ -50,8 +49,6 @@ struct FieldEditorView: View {
     }
 
     private var trimmedNew: String { newOptionText.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var sortedOptions: [String] { draft.optionListOptions.options.sorted() }
-
     private var trimmedFieldName: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isDuplicateName: Bool {
         !trimmedFieldName.isEmpty && existingNames.contains { $0.localizedCaseInsensitiveCompare(trimmedFieldName) == .orderedSame }
@@ -60,56 +57,13 @@ struct FieldEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                nameSection
-
-                if !isEditing {
-                    typeSection
-                }
-
-                if draft.fieldType == .number {
-                    Section("Number Options") {
-                        Picker("Format", selection: $draft.numberOptions.format) {
-                            ForEach(NumberFormat.allCases, id: \.self) { format in
-                                Text(format.rawValue).tag(format)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Decimal Places", selection: $draft.numberOptions.precision) {
-                            Text("0 (Whole numbers)").tag(0)
-                            Text("1").tag(1)
-                            Text("2").tag(2)
-                            Text("3").tag(3)
-                            Text("4").tag(4)
-                        }
-
-                        Toggle("Thousands Separator", isOn: $draft.numberOptions.usesGroupingSeparator)
-                    }
-                }
-
-                if draft.fieldType == .optionList {
-                    optionsSection
-                    if !draft.optionListOptions.options.isEmpty {
-                        defaultOptionSection
-                    }
-                }
-
-                if draft.fieldType == .boolean {
-                    BooleanOptionsSection(draft: $draft)
-                }
-
-                previewSection
-            }
-            .onChange(of: draft.numberOptions.format) {
-                if draft.numberOptions.format == .currency { draft.numberOptions.precision = 2 }
-            }
-            .onChange(of: draft.fieldType) {
-                // Only reachable while adding — the type is locked when editing.
-                draft.numberOptions = NumberOptions()
-                draft.optionListOptions = OptionListOptions()
-                draft.booleanOptions = BooleanOptions()
-                draft.displayRole = .none
-                newOptionText = ""
+                FieldSettingsSections(
+                    draft: $draft,
+                    newOptionText: $newOptionText,
+                    isTypeLocked: isEditing,
+                    existingNames: existingNames,
+                    previewContext: previewContext
+                )
             }
             .navigationTitle(isEditing ? "Edit Field" : "Add Field")
 #if os(iOS)
@@ -140,14 +94,90 @@ struct FieldEditorView: View {
         // A swipe-down or tap outside would silently drop edits.
         .interactiveDismissDisabled(hasChanges)
     }
+}
+
+// MARK: - Field Settings Sections
+
+/// A field's settings as Form sections: the field editor sheet's content, and the Mac
+/// catalogue editor's field page. Editing `draft` records option renames and deletions on it.
+struct FieldSettingsSections: View {
+    @Binding var draft: FieldDefinitionDraft
+    /// An option typed but not yet added; the sheet counts it as an unsaved change.
+    @Binding var newOptionText: String
+    /// A saved field's type is fixed, since stored values are typed.
+    let isTypeLocked: Bool
+    /// The *other* fields' names; the caller excludes this field's own.
+    let existingNames: [String]
+    let previewContext: FieldPreviewContext
+
+    @FocusState private var isAddOptionFocused: Bool
+
+    private var trimmedNew: String { newOptionText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var sortedOptions: [String] { draft.optionListOptions.options.sorted() }
+    private var trimmedFieldName: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isDuplicateName: Bool {
+        !trimmedFieldName.isEmpty && existingNames.contains { $0.localizedCaseInsensitiveCompare(trimmedFieldName) == .orderedSame }
+    }
+
+    var body: some View {
+        nameSection
+
+        if !isTypeLocked {
+            typeSection
+                .onChange(of: draft.fieldType) {
+                    draft.numberOptions = NumberOptions()
+                    draft.optionListOptions = OptionListOptions()
+                    draft.booleanOptions = BooleanOptions()
+                    draft.displayRole = .none
+                    newOptionText = ""
+                }
+        }
+
+        if draft.fieldType == .number {
+            Section("Number Options") {
+                Picker("Format", selection: $draft.numberOptions.format) {
+                    ForEach(NumberFormat.allCases, id: \.self) { format in
+                        Text(format.rawValue).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Decimal Places", selection: $draft.numberOptions.precision) {
+                    Text("0 (Whole numbers)").tag(0)
+                    Text("1").tag(1)
+                    Text("2").tag(2)
+                    Text("3").tag(3)
+                    Text("4").tag(4)
+                }
+
+                Toggle("Thousands Separator", isOn: $draft.numberOptions.usesGroupingSeparator)
+            }
+            .onChange(of: draft.numberOptions.format) {
+                if draft.numberOptions.format == .currency { draft.numberOptions.precision = 2 }
+            }
+        }
+
+        if draft.fieldType == .optionList {
+            optionsSection
+            if !draft.optionListOptions.options.isEmpty {
+                defaultOptionSection
+            }
+        }
+
+        if draft.fieldType == .boolean {
+            BooleanOptionsSection(draft: $draft)
+        }
+
+        previewSection
+    }
 
     // MARK: - Sections
 
     private var nameSection: some View {
         Section {
-            TextField("Field Name", text: $draft.name)
-                .font(.system(.title3, weight: .semibold))
+            TextField("Field Name", text: $draft.name, prompt: Text("Required"))
 #if os(iOS)
+                .font(.system(.title3, weight: .semibold))
                 .textInputAutocapitalization(.words)
 #endif
                 .accessibilityIdentifier("add-field-name")
@@ -158,11 +188,11 @@ struct FieldEditorView: View {
                     .foregroundStyle(.red)
             }
 
-            if isEditing {
+            if isTypeLocked {
                 lockedTypeRow
             }
         } footer: {
-            if isEditing {
+            if isTypeLocked {
                 Text("A field's type can't be changed once it holds data.")
             }
         }
@@ -245,6 +275,19 @@ struct FieldEditorView: View {
                 ) { newName in
                     commitRename(of: option, to: newName)
                 }
+#if os(macOS)
+                // No swipe to delete on the Mac.
+                .overlay(alignment: .trailing) {
+                    Button("Delete \(option)", systemImage: "minus.circle.fill") { draft.deleteOption(option) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Delete this option")
+                }
+                .contextMenu {
+                    Button("Delete Option", role: .destructive) { draft.deleteOption(option) }
+                }
+#endif
             }
             .onDelete { offsets in
                 let doomed = offsets.map { sortedOptions[$0] }
@@ -255,14 +298,20 @@ struct FieldEditorView: View {
                 Image(systemName: "plus.circle.fill")
                     .foregroundStyle(.white, .green)
                     .accessibilityHidden(true)
-                TextField("Add Option", text: $newOptionText)
+                TextField("Add Option", text: $newOptionText, prompt: Text("Add Option"))
                     .focused($isAddOptionFocused)
                     .submitLabel(.next)
                     .onSubmit(addOption)
 #if os(iOS)
                     .textInputAutocapitalization(.words)
+#else
+                    .labelsHidden()
 #endif
                     .accessibilityIdentifier("add-option-field")
+#if os(macOS)
+                Button("Add", action: addOption)
+                    .disabled(trimmedNew.isEmpty)
+#endif
             }
         } header: {
             Text("Options")
@@ -272,9 +321,15 @@ struct FieldEditorView: View {
     }
 
     private var optionsFooter: LocalizedStringKey {
+#if os(macOS)
+        draft.existingDefinition == nil
+            ? "Press Return to add the next one."
+            : "Press Return to add the next one. Renaming an option updates every item that uses it."
+#else
         draft.existingDefinition == nil
             ? "Press Return to add the next one. Swipe an option to delete it."
             : "Press Return to add the next one. Renaming an option updates every item that uses it. Swipe an option to delete it."
+#endif
     }
 
     private var defaultOptionSection: some View {
@@ -332,10 +387,16 @@ private struct OptionNameRow: View {
                 .onSubmit(commit)
 #if os(iOS)
                 .textInputAutocapitalization(.words)
+#else
+                .labelsHidden()
 #endif
             if isDefault {
                 FieldBadge(title: String(localized: "Default"), systemImage: nil, tint: .secondary)
             }
+#if os(macOS)
+            // The delete button's room.
+            Spacer().frame(width: 20)
+#endif
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { commit() }

@@ -66,6 +66,8 @@ struct CatalogueStatsView: View {
             .navigationTitle("Statistics")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+#else
+            .formStyle(.grouped)
 #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -73,6 +75,11 @@ struct CatalogueStatsView: View {
                 }
             }
         }
+#if os(macOS)
+        // A sheet sizes to its content's ideal height, which a Form doesn't have.
+        .frame(width: 440)
+        .frame(minHeight: 260, idealHeight: 400)
+#endif
     }
 }
 
@@ -92,8 +99,19 @@ private struct FieldCompletionRow: View {
 
     var body: some View {
         LabeledContent(field.name) {
-            Text(completionRate.formatted(.number.precision(.fractionLength(0))) + "%")
-                .foregroundStyle(completionRate == 100 ? Color.green : Color.secondary)
+            HStack(spacing: 10) {
+#if os(macOS)
+                ProgressView(value: completionRate, total: 100)
+                    .frame(width: 120)
+                    .tint(completionRate == 100 ? Color.green : Color.accentColor)
+#endif
+                Text(completionRate.formatted(.number.precision(.fractionLength(0))) + "%")
+                    .monospacedDigit()
+                    .foregroundStyle(completionRate == 100 ? Color.green : Color.secondary)
+#if os(macOS)
+                    .frame(minWidth: 36, alignment: .trailing)
+#endif
+            }
         }
     }
 }

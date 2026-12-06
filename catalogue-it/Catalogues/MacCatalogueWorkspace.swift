@@ -21,6 +21,7 @@ struct MacCatalogueWorkspace: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.importAction) private var importAction
     @Environment(\.macQuickLookHost) private var quickLookHost
+    @Environment(\.macDetailRouter) private var router
     @State private var pagination = ItemPaginationController()
     @State private var selection: Set<PersistentIdentifier> = []
     @State private var selectionState = ItemSelectionState()
@@ -39,9 +40,7 @@ struct MacCatalogueWorkspace: View {
     @State private var pendingSelection: Set<PersistentIdentifier> = []
     @State private var droppedPhotos: [Data] = []
     @State private var isDropTargeted = false
-    @State private var showingEditCatalogue = false
     @State private var showingStats = false
-    @State private var showingRecentlyDeleted = false
     @State private var showingColumns = false
     @State private var exportRequest: ExportRequest?
     @State private var pendingDeletion: Set<PersistentIdentifier> = []
@@ -160,15 +159,8 @@ struct MacCatalogueWorkspace: View {
             .sheet(isPresented: $showingColumns) {
                 MacColumnsEditor(catalogue: catalogue)
             }
-            .sheet(isPresented: $showingEditCatalogue) {
-                AddEditCatalogueView(catalogue: catalogue)
-            }
             .sheet(isPresented: $showingStats) {
                 CatalogueStatsView(catalogue: catalogue)
-                    .catalogueTint(catalogue)
-            }
-            .sheet(isPresented: $showingRecentlyDeleted) {
-                RecentlyDeletedView(catalogue: catalogue)
                     .catalogueTint(catalogue)
             }
             .sheet(item: $exportRequest) { request in
@@ -408,9 +400,9 @@ struct MacCatalogueWorkspace: View {
             isInspectorShown: showingInspector,
             toggleInspector: { withAnimation { showingInspector.toggle() } },
             showColumns: { showingColumns = true },
-            editCatalogue: { showingEditCatalogue = true },
+            editCatalogue: { router?.edit(catalogue) },
             showStatistics: { showingStats = true },
-            showRecentlyDeleted: { showingRecentlyDeleted = true },
+            showRecentlyDeleted: { router?.showRecentlyDeleted() },
             bulkEdit: selection.isEmpty ? nil : bulkEditActions(for: selection),
             findReplace: { showingFindReplace = true },
             fillDown: fillDownActiveColumn,
@@ -530,7 +522,6 @@ struct MacCatalogueWorkspace: View {
             .padding(.horizontal, 12)
             .frame(height: 26)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var sortLabel: String? {

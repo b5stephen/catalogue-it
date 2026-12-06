@@ -80,6 +80,9 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
     var activeColumnID: String? {
         didSet { if activeColumnID != oldValue { config?.keys.activeColumnChanged(activeColumnID) } }
     }
+    /// The active cell is outlined only once the keyboard is moving around: a click already
+    /// shows where it landed. Return and Fill Down use the active column either way.
+    var outlinesActiveCell = false
     var editSession: MacCellEditSession?
     /// In `NSEvent.timestamp`'s time base.
     var editBeganAt: TimeInterval = 0
@@ -469,7 +472,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
             if id == Self.photoColumnID {
                 cell.show(.photo(rowValue), environment: config.environment, selectedTextColor: config.selectedTextColor)
             } else if let column = columnsByID[id] {
-                let isActive = id == activeColumnID && tableView.selectedRowIndexes == [row]
+                let isActive = outlinesActiveCell && id == activeColumnID && tableView.selectedRowIndexes == [row]
                 cell.show(.cell(rowValue, column, config.statusField, config.showStatusChip, isActive: isActive),
                           environment: config.environment, selectedTextColor: config.selectedTextColor)
                 cell.fullText = column.field.flatMap {
@@ -495,7 +498,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// Redraws the outline after the selection or active column moves.
     private var outlinedRows = IndexSet()
     func reloadActiveCells() {
-        let now = activeColumnID == nil ? IndexSet() : tableView.selectedRowIndexes
+        let now = activeColumnID == nil || !outlinesActiveCell ? IndexSet() : tableView.selectedRowIndexes
         let rows = outlinedRows.union(now)
         outlinedRows = now
         reloadCells(rows: rows)
@@ -553,8 +556,9 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         guard row >= 0, column >= 0, entries[row].itemID != nil else { return }
         let id = tableView.tableColumns[column].identifier.rawValue
         let newValue = columnsByID[id]?.field == nil ? nil : id
-        if activeColumnID != newValue {
+        if activeColumnID != newValue || outlinesActiveCell {
             activeColumnID = newValue
+            outlinesActiveCell = false
             reloadActiveCells()
         }
     }
@@ -573,11 +577,19 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
             let step = event.keyCode == 123 ? -1 : 1
             if config.keys.stepPhoto(step) { return true }
             return moveActiveColumn(by: step)
+        case 125, 126:
+            // ↑↓ move the selection in AppKit; the outline follows from here on.
+            if !outlinesActiveCell, activeColumnID != nil {
+                outlinesActiveCell = true
+                reloadActiveCells()
+            }
+            return false
         case 36, 76:
             guard modifiers.isEmpty,
                   tableView.selectedRowIndexes.count == 1, let row = tableView.selectedRowIndexes.first else { return false }
             let ids = editableColumnIDs(includingFlags: true)
             guard let columnID = activeColumnID.flatMap({ ids.contains($0) ? $0 : nil }) ?? ids.first else { return false }
+            outlinesActiveCell = true
             beginEditing(row: row, columnID: columnID, fromTab: false)
             return true
         default:
@@ -592,6 +604,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
         guard !ids.isEmpty else { return false }
         let index = activeColumnID.flatMap(ids.firstIndex(of:)).map { $0 + step } ?? (step > 0 ? 0 : ids.count - 1)
         activeColumnID = ids[min(max(index, 0), ids.count - 1)]
+        outlinesActiveCell = true
         if let tableIndex = tableView.tableColumns.firstIndex(where: { $0.identifier.rawValue == activeColumnID }) {
             tableView.scrollColumnToVisible(tableIndex)
         }

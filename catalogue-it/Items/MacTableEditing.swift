@@ -42,6 +42,7 @@ extension MacTableController: NSTextFieldDelegate {
             tableView.selectRowIndexes([row], byExtendingSelection: false)
         }
         activeColumnID = columnID
+        if fromTab { outlinesActiveCell = true }
         reloadActiveCells()
         tableView.scrollRowToVisible(row)
         tableView.scrollColumnToVisible(columnIndex)

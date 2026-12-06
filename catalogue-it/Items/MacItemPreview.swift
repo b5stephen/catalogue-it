@@ -214,6 +214,9 @@ private struct MacPreviewPhotos: View {
                             isPinching: isCurrent ? $isPinching : .constant(false),
                             doubleTapZooms: false
                         )
+                        // It keeps its image in @State, and pages are keyed by index, so a new
+                        // item's photo would otherwise reuse the last one's.
+                        .id(ObjectIdentifier(image))
                     }
                     .clipped()
                     .offset(x: CGFloat(page - current) * width + offset)

@@ -124,13 +124,16 @@ struct MacCatalogueWorkspace: View {
 
     private static let inspectorWidth: CGFloat = 320
 
-    private var trailingOverlayInset: CGFloat { showingInspector ? Self.inspectorWidth : 0 }
+    /// The toggle says whether the panel appears; a selection is what brings it up.
+    private var isInspectorVisible: Bool { showingInspector && selectionCount > 0 }
+
+    private var trailingOverlayInset: CGFloat { isInspectorVisible ? Self.inspectorWidth : 0 }
 
     var body: some View {
         // The panel floats over the items rather than taking an `.inspector` column, which
         // draws its own opaque background: the items run under it, inset to clear it at rest.
         centre.overlay(alignment: .trailing) {
-            if showingInspector {
+            if isInspectorVisible {
                 MacItemInspector(
                     catalogue: catalogue,
                     items: selectedItems,
@@ -145,6 +148,7 @@ struct MacCatalogueWorkspace: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .animation(.snappy(duration: 0.25), value: isInspectorVisible)
         .background { MacCatalogueWash(catalogue: catalogue) }
         .catalogueTint(catalogue)
         .navigationTitle(catalogue.name)
@@ -413,7 +417,7 @@ struct MacCatalogueWorkspace: View {
             openInWindow: selection.isEmpty ? nil : { openInWindows(selection) },
             addPhotos: selection.isEmpty ? nil : { showingPhotoImporter = true },
             isInspectorShown: showingInspector,
-            toggleInspector: { withAnimation { showingInspector.toggle() } },
+            toggleInspector: { showingInspector.toggle() },
             showColumns: { showingColumns = true },
             editCatalogue: { router?.edit(catalogue) },
             showStatistics: { showingStats = true },
@@ -590,10 +594,14 @@ struct MacCatalogueWorkspace: View {
         ToolbarSpacer(.flexible)
 
         ToolbarItem(placement: .primaryAction) {
-            Button("Inspector", systemImage: "sidebar.trailing") {
-                withAnimation { showingInspector.toggle() }
+            // A toggle, drawn highlighted while on: with nothing selected the panel is hidden
+            // either way, so the button is how to tell whether a click will bring it up.
+            Toggle(isOn: $showingInspector) {
+                Label("Inspector", systemImage: "info.circle")
             }
-            .help(showingInspector ? "Hide the inspector (⌥⌘I)" : "Show the inspector (⌥⌘I)")
+            .help(showingInspector
+                  ? "Inspector on: selecting an item shows its details (⌥⌘I)"
+                  : "Inspector off: selecting an item doesn't show its details (⌥⌘I)")
         }
     }
 

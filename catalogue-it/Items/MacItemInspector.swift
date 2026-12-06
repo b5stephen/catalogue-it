@@ -32,13 +32,10 @@ struct MacItemInspector: View {
 
     @ViewBuilder
     private var content: some View {
+        // The workspace hides the panel while nothing is selected.
         switch count {
         case 0:
-            ContentUnavailableView(
-                "No Selection",
-                systemImage: "sidebar.trailing",
-                description: Text("Select an item to see and edit its details.")
-            )
+            EmptyView()
         case 1:
             if let item = items.first {
                 MacSingleItemInspector(catalogue: catalogue, item: item, onChoosePhotos: onChoosePhotos)
@@ -577,7 +574,7 @@ extension View {
     /// A card on the panel, for a group of rows or the notes.
     func macInspectorCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
-        return background(Color(nsColor: .controlBackgroundColor), in: shape)
+        return background(Color(nsColor: .controlBackgroundColor).opacity(0.8), in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
     }
 
@@ -655,12 +652,8 @@ private struct MacInspectorPanel: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.panelRadius, style: .continuous)
         content
             .clipShape(shape)
-            // A material alone reads as a grey slab over the white table; white is laid back
-            // on so the panel stays as light as the page, with the rows blurred through it.
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.85), in: shape)
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            // Lightly whitened so it stays as light as the page; the rows still blur through.
+            .glassEffect(.regular.tint(Color(nsColor: .textBackgroundColor).opacity(0.7)), in: shape)
             .padding(Self.inset)
     }
 }

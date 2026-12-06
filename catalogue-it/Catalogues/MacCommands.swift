@@ -112,9 +112,10 @@ struct MacWorkspaceCommands: Commands {
             Button("Quick Look") { workspace?.toggleQuickLook?() }
                 .keyboardShortcut("y")
                 .disabled(workspace?.toggleQuickLook == nil)
-            Button(workspace?.isInspectorShown == true ? "Hide Inspector" : "Show Inspector") {
-                workspace?.toggleInspector()
-            }
+            Toggle("Show Inspector", isOn: Binding(
+                get: { workspace?.isInspectorShown == true },
+                set: { _ in workspace?.toggleInspector() }
+            ))
             .keyboardShortcut("i", modifiers: [.command, .option])
             .disabled(workspace == nil)
             Toggle("Show Group Headers", isOn: $showsGroupHeaders)

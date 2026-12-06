@@ -19,6 +19,7 @@ struct ContentView: View {
     @State private var importProgress: (current: Int, total: Int)?
 #if os(macOS)
     @State private var selectedCatalogue: Catalogue?
+    @State private var quickLookHost = MacQuickLookHost()
 #else
     /// Empty on the catalogue list, one catalogue on its items. `selectedCatalogue` derives from
     /// it so every writer sets one piece of state.
@@ -153,6 +154,14 @@ struct ContentView: View {
                     .id(catalogue.persistentModelID)
             } else if !catalogues.isEmpty {
                 ContentUnavailableView("Select a Catalogue", systemImage: "square.grid.2x2")
+            }
+        }
+        .environment(\.macQuickLookHost, quickLookHost)
+        .overlay {
+            if let card = quickLookHost.card {
+                MacFloatingPreviewLayer(card: card)
+                    .id(quickLookHost.openID)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
             }
         }
         .focusedSceneValue(\.macNewCatalogue, MacNewCatalogueAction { showingAddCatalogue = true })

@@ -128,6 +128,9 @@ struct MacItemPreviewCard: View {
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
         .controlSize(.large)
+        // Plain glass over the photo: the catalogue colour would fight it.
+        .tint(nil)
+        .foregroundStyle(.primary)
         .padding(12)
     }
 }
@@ -175,6 +178,9 @@ private struct MacPreviewPhotos: View {
                     // cut drags short. A zoomed photo pans instead.
                     .modifier(MacPreviewDragArea(offset: dragOffset, isEnabled: !isZoomed && !isPinching,
                                                  isSimultaneous: true))
+                    .modifier(MacTrackpadSwipe(isEnabled: images.count > 1 && !isZoomed && !isPinching) { step in
+                        index = min(max(index + step, 0), images.count - 1)
+                    })
                 .overlay(alignment: .bottom) {
                     if images.count > 1 { pageDots }
                 }
@@ -215,6 +221,8 @@ private struct MacPreviewPhotos: View {
         .labelStyle(.iconOnly)
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
+        .tint(nil)
+        .foregroundStyle(.primary)
         .padding(.horizontal, 10)
     }
 
@@ -272,10 +280,83 @@ private struct MacPreviewDragArea: ViewModifier {
     }
 }
 
+// MARK: - Trackpad Swipe
+
+/// A two-finger sideways swipe over the view steps `onSwipe` by one, once per swipe. SwiftUI
+/// has no trackpad-swipe gesture, so scroll events are watched while the pointer is over it;
+/// vertical scrolls pass through.
+private struct MacTrackpadSwipe: ViewModifier {
+    let isEnabled: Bool
+    let onSwipe: (Int) -> Void
+
+    /// Read by the event monitor, which outlives any one copy of this struct.
+    @MainActor
+    private final class Tracker {
+        var isHovering = false
+        var isEnabled = false
+        var onSwipe: (Int) -> Void = { _ in }
+        var travel: CGFloat = 0
+        var hasStepped = false
+        var monitor: Any?
+
+        func handle(_ event: NSEvent) -> NSEvent? {
+            guard isHovering, isEnabled, event.hasPreciseScrollingDeltas else { return event }
+            if event.phase == .began || event.phase == .mayBegin {
+                travel = 0
+                hasStepped = false
+            }
+            // The momentum after a swipe that stepped would otherwise scroll what's underneath.
+            if !event.momentumPhase.isEmpty { return hasStepped ? nil : event }
+            if travel == 0, abs(event.scrollingDeltaX) <= abs(event.scrollingDeltaY) { return event }
+            travel += event.scrollingDeltaX
+            if !hasStepped, abs(travel) > 40 {
+                hasStepped = true
+                // Content follows the fingers: a swipe to the left brings in the next photo.
+                onSwipe(travel < 0 ? 1 : -1)
+            }
+            return nil
+        }
+    }
+
+    @State private var tracker = Tracker()
+
+    func body(content: Content) -> some View {
+        let tracker = tracker
+        content
+            .onHover { tracker.isHovering = $0 }
+            .onChange(of: isEnabled, initial: true) { tracker.isEnabled = isEnabled }
+            .onAppear {
+                tracker.onSwipe = onSwipe
+                // Local monitors run on the main thread.
+                tracker.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                    tracker.handle(event)
+                }
+            }
+            .onDisappear {
+                if let monitor = tracker.monitor { NSEvent.removeMonitor(monitor) }
+                tracker.monitor = nil
+            }
+    }
+}
+
 // MARK: - Floating Layer
 
-/// Holds the Quick Look card over the workspace: centred on the window, not on the table, and
-/// dragged within it. Its position lives here, so a drag redraws this layer only, not the table.
+/// The window's Quick Look card. The window draws it, above the sidebar, which would otherwise
+/// cover a card dragged over it; the catalogue workspace supplies it.
+@MainActor
+@Observable
+final class MacQuickLookHost {
+    var card: ((Binding<CGSize>) -> AnyView)?
+    /// New each time the card opens, so it starts in the middle again.
+    var openID = UUID()
+}
+
+extension EnvironmentValues {
+    @Entry var macQuickLookHost: MacQuickLookHost? = nil
+}
+
+/// Holds the Quick Look card over the window, centred, and dragged within it below the
+/// toolbar. Its position lives here, so a drag redraws this layer only, not the table.
 struct MacFloatingPreviewLayer<Card: View>: View {
     @ViewBuilder let card: (Binding<CGSize>) -> Card
     @State private var offset: CGSize = .zero
@@ -286,7 +367,7 @@ struct MacFloatingPreviewLayer<Card: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let area = proxy.frame(in: .global)
-            // The workspace starts after the sidebar; half that to the left is the window's middle.
+            // Zero over the whole window; kept in case the layer sits after a leading column.
             let centring = -area.minX / 2
             card(Binding(get: { offset }, set: { offset = clamped($0, in: area, centring: centring) }))
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
@@ -296,8 +377,7 @@ struct MacFloatingPreviewLayer<Card: View>: View {
         }
     }
 
-    /// Clear of the sidebar to the left (it draws over the card) and inside the workspace,
-    /// which already ends below the toolbar; the card may cover the inspector.
+    /// Inside the layer, which already ends below the toolbar.
     private func clamped(_ proposed: CGSize, in area: CGRect, centring: CGFloat) -> CGSize {
         guard cardSize.width > 0 else { return proposed }
         let halfWidth = cardSize.width / 2, halfHeight = cardSize.height / 2

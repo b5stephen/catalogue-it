@@ -20,6 +20,7 @@ struct MacCatalogueWorkspace: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.undoManager) private var undoManager
     @Environment(\.importAction) private var importAction
+    @Environment(\.macQuickLookHost) private var quickLookHost
     @State private var pagination = ItemPaginationController()
     @State private var selection: Set<PersistentIdentifier> = []
     @State private var selectionState = ItemSelectionState()
@@ -135,8 +136,8 @@ struct MacCatalogueWorkspace: View {
                 )
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
-            // After the inspector, so the card can float over it too.
-            .overlay { previewOverlay }
+            .onChange(of: previewItem?.persistentModelID, initial: true) { syncQuickLook() }
+            .onDisappear { if previewItem != nil { quickLookHost?.card = nil } }
             .onDeleteCommand { requestDelete(selection) }
             .task {
                 pagination.reset(fingerprint: fingerprint, context: modelContext)
@@ -328,31 +329,43 @@ struct MacCatalogueWorkspace: View {
 
     // MARK: - Quick Look
 
-    @ViewBuilder
-    private var previewOverlay: some View {
-        if let item = previewItem {
-            // A layer of its own, made fresh each time the card opens: dragging redraws only it.
-            MacFloatingPreviewLayer { offset in
-                MacItemPreviewCard(
-                    catalogue: catalogue,
-                    item: item,
-                    photoIndex: $photoIndex,
-                    placement: .floating(
-                        offset: offset,
-                        onClose: { togglePreview() },
-                        onPopOut: { openInWindows([item.persistentModelID]) }
-                    )
-                )
-                .frame(width: 520)
-                .frame(maxHeight: 680)
-                // Thick material, not clear glass: the details have to read over a busy gallery.
-                .background(.thickMaterial)
-                .clipShape(.rect(cornerRadius: 26, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
-            }
-            .transition(.scale(scale: 0.94).combined(with: .opacity))
+    /// The card is drawn by the window (`MacQuickLookHost`), so it can float over the sidebar
+    /// too; this hands it over whenever the previewed item changes.
+    private func syncQuickLook() {
+        guard let host = quickLookHost else { return }
+        guard let item = previewItem else {
+            if host.card != nil { withAnimation(.snappy(duration: 0.2)) { host.card = nil } }
+            return
         }
+        let card: (Binding<CGSize>) -> AnyView = { offset in AnyView(previewCard(item, offset: offset)) }
+        if host.card == nil {
+            withAnimation(.snappy(duration: 0.2)) {
+                host.openID = UUID()
+                host.card = card
+            }
+        } else {
+            host.card = card
+        }
+    }
+
+    private func previewCard(_ item: CatalogueItem, offset: Binding<CGSize>) -> some View {
+        MacItemPreviewCard(
+            catalogue: catalogue,
+            item: item,
+            photoIndex: $photoIndex,
+            placement: .floating(
+                offset: offset,
+                onClose: { togglePreview() },
+                onPopOut: { openInWindows([item.persistentModelID]) }
+            )
+        )
+        .frame(width: 520)
+        .frame(maxHeight: 680)
+        // Thick material, not clear glass: the details have to read over a busy gallery.
+        .background(.thickMaterial)
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
     }
 
     private func togglePreview() {

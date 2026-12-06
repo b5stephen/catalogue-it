@@ -66,6 +66,13 @@ struct catalogue_itApp: App {
         .defaultSize(width: 480, height: 660)
         .restorationBehavior(.disabled)
 
+        WindowGroup("Photo", id: MacWindowID.photo, for: MacPhotoWindowValue.self) { $value in
+            MacPhotoWindow(value: value)
+        }
+        .modelContainer(sharedModelContainer)
+        .defaultSize(width: 1000, height: 750)
+        .restorationBehavior(.disabled)
+
         Settings {
             MacSettingsView()
                 .modelContainer(sharedModelContainer)

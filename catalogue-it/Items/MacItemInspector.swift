@@ -218,6 +218,7 @@ private struct MacSingleItemInspector: View {
                 let index = photos.firstIndex { $0.persistentModelID == shownPhotoID } ?? 0
                 let shown = photos[index]
                 MacInspectorHero(photo: shown)
+                    .macOpensPhotoWindow(item: item, index: index)
                     .onDrag { dragProvider(for: shown, at: index, of: photos.count) }
                     .contextMenu { photoMenu(shown, at: index, in: photos) }
                 filmstrip(photos, shown: index)
@@ -445,23 +446,40 @@ private struct MacSingleItemInspector: View {
 /// A photo that doesn't fill the frame sits on a blurred copy of itself rather than bars.
 private struct MacInspectorHero: View {
     let photo: ItemPhoto
+    /// The 300px thumbnail is soft at this size on a Retina screen; a sharper copy replaces it.
+    @State private var sharp: (id: PersistentIdentifier, image: Image)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: MacInspectorPanel.innerRadius, style: .continuous)
-        let image = (photo.thumbnailData ?? photo.imageData).asImage()
-        ZStack {
-            if let image {
-                image.resizable().scaledToFill().blur(radius: 24).opacity(0.6)
-                image.resizable().scaledToFit()
-            } else {
-                Rectangle().fill(.quaternary)
+        let image = sharp?.id == photo.persistentModelID
+            ? sharp?.image : (photo.thumbnailData ?? photo.imageData).asImage()
+        // Overlays on a fixed frame: in a ZStack the fill layer's overflow would size the stack,
+        // and the fitted photo would then be cropped to it.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 220)
+            .overlay {
+                if let image {
+                    MacPhotoBackdrop(image: image)
+                } else {
+                    Rectangle().fill(.quaternary)
+                }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 180)
+            .overlay {
+                image?.resizable().scaledToFit()
+            }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
         .accessibilityLabel(photo.caption ?? String(localized: "Photo"))
+        .task(id: photo.persistentModelID) {
+            let id = photo.persistentModelID
+            let data = photo.imageData
+            let decoded = await Task.detached(priority: .userInitiated) {
+                makeDisplayImage(from: data, maxPixelSize: 1000)
+            }.value
+            guard let decoded, !Task.isCancelled else { return }
+            sharp = (id, Image(nsImage: NSImage(cgImage: decoded, size: .zero)))
+        }
     }
 }
 

@@ -134,20 +134,16 @@ private struct MacPreviewPhotos: View {
                     .frame(height: 320)
             } else {
                 let current = images[min(max(index, 0), images.count - 1)]
-                ZStack {
-                    // The photo's own colours behind it, so a portrait shot doesn't sit in grey bars.
-                    Image(nsImage: current)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 40)
-                        .opacity(0.6)
-                    Image(nsImage: current)
-                        .resizable()
-                        .scaledToFit()
-                }
-                .frame(height: 320)
-                .frame(maxWidth: .infinity)
-                .clipped()
+                // Overlays on a fixed frame, not a ZStack, whose fill layer would size the stack
+                // and crop the fitted photo.
+                Color.clear
+                    .frame(height: 320)
+                    .frame(maxWidth: .infinity)
+                    .overlay { MacPhotoBackdrop(image: Image(nsImage: current)) }
+                    .overlay { Image(nsImage: current).resizable().scaledToFit() }
+                    .clipped()
+                    .contentShape(.rect)
+                    .macOpensPhotoWindow(item: item, index: min(max(index, 0), images.count - 1))
                 .overlay(alignment: .bottom) {
                     if images.count > 1 { pageDots }
                 }

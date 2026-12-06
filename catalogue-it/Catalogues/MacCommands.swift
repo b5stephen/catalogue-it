@@ -176,5 +176,6 @@ extension MacWorkspaceCommands {
 enum MacWindowID {
     static let main = "main"
     static let item = "item"
+    static let photo = "photo"
 }
 #endif

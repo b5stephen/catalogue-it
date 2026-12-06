@@ -199,22 +199,28 @@ struct FullScreenPhotoView: View {
                 adaptiveBackground.ignoresSafeArea()
 
                 GeometryReader { proxy in
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 0) {
-                            ForEach(photos.enumerated(), id: \.element.id) { index, photo in
-                                MacOSPhotoPage(photo: photo)
-                                    .frame(width: proxy.size.width, height: proxy.size.height)
-                                    .id(index)
+                    ScrollViewReader { scrollProxy in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 0) {
+                                ForEach(photos.enumerated(), id: \.element.id) { index, photo in
+                                    MacOSPhotoPage(photo: photo)
+                                        .frame(width: proxy.size.width, height: proxy.size.height)
+                                        .id(index)
+                                }
                             }
+                            .scrollTargetLayout()
                         }
-                        .scrollTargetLayout()
+                        .scrollIndicators(.hidden)
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: Binding(
+                            get: { selectedIndex as Int? },
+                            set: { if let i = $0 { selectedIndex = i } }
+                        ))
+                        // As on iOS, scrollPosition(id:) alone doesn't open on a later photo.
+                        .onChange(of: initialIndex, initial: true) { _, index in
+                            scrollProxy.scrollTo(index, anchor: .center)
+                        }
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: Binding(
-                        get: { selectedIndex as Int? },
-                        set: { if let i = $0 { selectedIndex = i } }
-                    ))
                 }
             }
             .toolbar {
@@ -222,6 +228,7 @@ struct FullScreenPhotoView: View {
                     Button("Close", systemImage: "xmark") {
                         dismiss()
                     }
+                    .keyboardShortcut(.cancelAction)
                 }
 
                 if selectedIndex < photos.count {
@@ -237,6 +244,7 @@ struct FullScreenPhotoView: View {
                     Button("Previous", systemImage: "chevron.left") {
                         selectedIndex -= 1
                     }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
                     .disabled(selectedIndex == 0)
 
                     Text("\(selectedIndex + 1) of \(photos.count)")
@@ -246,6 +254,7 @@ struct FullScreenPhotoView: View {
                     Button("Next", systemImage: "chevron.right") {
                         selectedIndex += 1
                     }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
                     .disabled(selectedIndex >= photos.count - 1)
                 }
             }

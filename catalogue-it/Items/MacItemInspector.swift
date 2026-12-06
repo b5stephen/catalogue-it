@@ -579,11 +579,13 @@ extension View {
     }
 
     /// Controls sit borderless in the card, so values read as text that can be edited in place.
+    /// Values sit against the card's trailing edge, across from their labels.
     func macInspectorValueStyle() -> some View {
         labelsHidden()
             .textFieldStyle(.plain)
             .buttonStyle(.borderless)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

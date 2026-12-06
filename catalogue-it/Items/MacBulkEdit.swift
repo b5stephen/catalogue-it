@@ -451,11 +451,11 @@ struct MacMultiItemInspector: View {
                 editing = definition
             } label: {
                 HStack(spacing: 4) {
+                    Spacer(minLength: 4)
                     Text(common.map { $0.isEmpty ? "—" : $0 } ?? String(localized: "Mixed"))
                         .foregroundStyle(common == nil ? .secondary : .primary)
                         .italic(common == nil)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down")
                         .imageScale(.small)
                         .foregroundStyle(.tertiary)

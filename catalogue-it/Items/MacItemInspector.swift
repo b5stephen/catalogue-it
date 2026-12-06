@@ -104,15 +104,17 @@ private struct MacSingleItemInspector: View {
         )
 
         ScrollView {
-            VStack(alignment: .leading, spacing: MacInspectorMetrics.contentInset) {
-                header
-                if !rowFields.isEmpty {
-                    MacInspectorGroup {
-                        ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
-                            if definition == catalogue.statusField {
-                                statusRow(definition, isFirst: index == 0)
-                            } else {
-                                fieldRow(definition, isFirst: index == 0)
+            VStack(alignment: .leading, spacing: MacInspectorMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: MacInspectorMetrics.titleSpacing) {
+                    header
+                    if !rowFields.isEmpty {
+                        MacInspectorGroup {
+                            ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
+                                if definition == catalogue.statusField {
+                                    statusRow(definition, isFirst: index == 0)
+                                } else {
+                                    fieldRow(definition, isFirst: index == 0)
+                                }
                             }
                         }
                     }
@@ -564,17 +566,22 @@ struct MacFlagTile: View {
 
 enum MacInspectorMetrics {
     /// Between the panel's edge and everything in it, on every side.
-    static let contentInset: CGFloat = 10
+    static let contentInset: CGFloat = 12
+    /// Between the photo, cards, flag tiles and notes.
+    static let sectionSpacing: CGFloat = 8
+    /// Tighter, so the name reads as the heading of the fields below it.
+    static let titleSpacing: CGFloat = 4
     static let panelRadius = AppConstants.CornerRadius.card
     /// Concentric with the panel (see the `card-design` skill).
     static let innerRadius = panelRadius - contentInset
 }
 
 extension View {
-    /// A card on the panel, for a group of rows or the notes.
+    /// A card on the panel, for a group of rows or the notes. Opaque: the glass showing
+    /// through a translucent fill turns it grey.
     func macInspectorCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
-        return background(Color(nsColor: .controlBackgroundColor).opacity(0.8), in: shape)
+        return background(Color(nsColor: .textBackgroundColor), in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
     }
 
@@ -595,10 +602,10 @@ struct MacInspectorGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
             content
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .macInspectorCard()
     }
 }
@@ -620,7 +627,7 @@ struct MacInspectorRow<Value: View>: View {
                 // No flexible frame: the grid would hand a flexible label column spare width.
                 .help(label)
             value
-                .frame(minHeight: 30)
+                .frame(minHeight: 34)
         }
     }
 }
@@ -654,8 +661,13 @@ private struct MacInspectorPanel: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.panelRadius, style: .continuous)
         content
             .clipShape(shape)
-            // Lightly whitened so it stays as light as the page; the rows still blur through.
-            .glassEffect(.regular.tint(Color(nsColor: .textBackgroundColor).opacity(0.7)), in: shape)
+            // The glass is a layer behind the content, not applied to it: content inside a glass
+            // effect is drawn vibrant, which lightens every label and value. The fill, rather than
+            // a glass tint (which still renders mid-grey over rows), keeps it as light as the page.
+            .background {
+                shape.fill(Color(nsColor: .textBackgroundColor).opacity(0.85))
+                    .background { Color.clear.glassEffect(.regular, in: shape) }
+            }
             .padding(Self.inset)
     }
 }

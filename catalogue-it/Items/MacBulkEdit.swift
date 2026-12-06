@@ -325,15 +325,16 @@ struct MacMultiItemInspector: View {
         // firing, so the shared values and flag states below would otherwise go stale.
         let _ = ThumbnailCacheState.shared.generation
         ScrollView {
-            VStack(alignment: .leading, spacing: MacInspectorMetrics.contentInset) {
-                header
-
-                MacInspectorGroup {
-                    ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
-                        if definition == catalogue.statusField {
-                            statusRow(definition, isFirst: index == 0)
-                        } else {
-                            fieldRow(definition, isFirst: index == 0)
+            VStack(alignment: .leading, spacing: MacInspectorMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: MacInspectorMetrics.titleSpacing) {
+                    header
+                    MacInspectorGroup {
+                        ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
+                            if definition == catalogue.statusField {
+                                statusRow(definition, isFirst: index == 0)
+                            } else {
+                                fieldRow(definition, isFirst: index == 0)
+                            }
                         }
                     }
                 }

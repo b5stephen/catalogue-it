@@ -80,8 +80,9 @@ Backed by CloudKit through SwiftData's built-in mirroring.
 - The capability lives in `catalogue-it/catalogue-it.entitlements` (container
   `iCloud.dev.etched.catalogue-it`), wired up via `CODE_SIGN_ENTITLEMENTS`. `catalogue_itApp.swift`
   passes `cloudKitDatabase: .automatic`, which adopts the container named there — the container id
-  is deliberately not repeated in Swift. UI-test runs pass `.none`, since CloudKit and an
-  in-memory store are not a valid combination.
+  is deliberately not repeated in Swift. UI-test runs and Xcode previews pass `.none` with an
+  in-memory store (CloudKit can't back one). Previews matter on macOS: a Mac preview runs the
+  whole app, which would otherwise open the real store and sync the preview's sample models.
 - `UIBackgroundModes = remote-notification` lets the store receive pushed changes. It lives in
   `Config/Info.plist` (merged with the keys Xcode generates from `INFOPLIST_KEY_*`), because the
   generator silently ignores `INFOPLIST_KEY_UIBackgroundModes` — the setting is read but never

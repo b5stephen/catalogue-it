@@ -175,6 +175,7 @@ struct ContentView: View {
         }
         .environment(\.macQuickLookHost, quickLookHost)
         .environment(\.macDetailRouter, detailRouter)
+        .onAppear { detailRouter.requestDelete = { requestDelete($0) } }
         .alert(
             "Save changes to “\(detailRouter.editor?.catalogue?.name ?? "")”?",
             isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } })

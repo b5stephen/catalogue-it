@@ -12,13 +12,12 @@ import SwiftData
 struct catalogue_itApp: App {
     let sharedModelContainer: ModelContainer = {
         let schema = Schema(versionedSchema: CatalogueSchemaCurrent.self)
-        let isUITesting = ProcessInfo.processInfo.arguments.contains("--ui-testing")
         // CloudKit can't back an in-memory store, so UI tests opt out. `.automatic` adopts the
         // entitlement's container, so the id isn't repeated here.
         let modelConfiguration = ModelConfiguration(
             schema: schema,
-            isStoredInMemoryOnly: isUITesting,
-            cloudKitDatabase: isUITesting ? .none : .automatic
+            isStoredInMemoryOnly: catalogue_itApp.usesIsolatedStore,
+            cloudKitDatabase: catalogue_itApp.usesIsolatedStore ? .none : .automatic
         )
 
         do {
@@ -40,9 +39,17 @@ struct catalogue_itApp: App {
         RemoteChangeObserver.start(container: sharedModelContainer)
         // Xcode Cloud builds the Mac UI-test app without the iCloud entitlement (see
         // ci_scripts/ci_pre_xcodebuild.sh), and `CKContainer.default()` traps without it.
-        if !ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+        if !Self.usesIsolatedStore {
             CloudKitSyncMonitor.shared.start(container: sharedModelContainer)
         }
+    }
+
+    /// UI tests, and Xcode previews: a Mac preview runs this whole app, so without this a
+    /// preview's sample models land in the user's real, synced store.
+    private static var usesIsolatedStore: Bool {
+        let processInfo = ProcessInfo.processInfo
+        return processInfo.arguments.contains("--ui-testing")
+            || processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
     var body: some Scene {

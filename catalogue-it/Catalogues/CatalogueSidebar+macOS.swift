@@ -23,34 +23,61 @@ struct MacCatalogueSidebar: View {
     @State private var springTask: Task<Void, Never>?
 
     var body: some View {
-        List(selection: $selectedCatalogue) {
-            Section("Catalogues") {
-                ForEach(catalogues) { catalogue in
-                    MacSidebarRow(catalogue: catalogue)
-                        .tag(catalogue)
-                        .dropDestination(for: MacItemDrag.self) { drags, _ in
-                            springTask?.cancel()
-                            return copy(drags.flatMap(\.ids), to: catalogue)
-                        } isTargeted: { targeted in
-                            springTask?.cancel()
-                            guard targeted, catalogue != selectedCatalogue else { return }
-                            springTask = Task {
-                                try? await Task.sleep(for: .milliseconds(900))
-                                guard !Task.isCancelled else { return }
-                                selectedCatalogue = catalogue
-                            }
+        // No `List(selection:)`: its highlight draws behind the card whatever the row background,
+        // so selection is drawn by `MacSidebarCard`, set by click and arrow keys.
+        List {
+            ForEach(catalogues) { catalogue in
+                MacSidebarCard(catalogue: catalogue, isSelected: catalogue == selectedCatalogue)
+                    .onTapGesture { selectedCatalogue = catalogue }
+                    // The tap gesture isn't the combined element's AXPress.
+                    .accessibilityAction { selectedCatalogue = catalogue }
+                    .accessibilityAddTraits(.isButton)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: MacSidebarCard.verticalInset,
+                            leading: AppConstants.CatalogueCard.horizontalInset,
+                            bottom: MacSidebarCard.verticalInset,
+                            trailing: AppConstants.CatalogueCard.horizontalInset
+                        )
+                    )
+                    .dropDestination(for: MacItemDrag.self) { drags, _ in
+                        springTask?.cancel()
+                        return copy(drags.flatMap(\.ids), to: catalogue)
+                    } isTargeted: { targeted in
+                        springTask?.cancel()
+                        guard targeted, catalogue != selectedCatalogue else { return }
+                        springTask = Task {
+                            try? await Task.sleep(for: .milliseconds(900))
+                            guard !Task.isCancelled else { return }
+                            selectedCatalogue = catalogue
                         }
-                        .contextMenu {
-                            Button("Edit Catalogue…", systemImage: "pencil") { onEdit(catalogue) }
-                            Divider()
-                            Button("Delete Catalogue…", systemImage: "trash", role: .destructive) { onDelete(catalogue) }
-                        }
-                }
-                .onMove(perform: onMove)
+                    }
+                    .contextMenu {
+                        Button("Edit Catalogue…", systemImage: "pencil") { onEdit(catalogue) }
+                        Divider()
+                        Button("Delete Catalogue…", systemImage: "trash", role: .destructive) { onDelete(catalogue) }
+                    }
             }
+            .onMove(perform: onMove)
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+        .focusable()
+        .focusEffectDisabled()
+        .onMoveCommand(perform: moveSelection)
+        .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection) {
+        let offset = switch direction {
+        case .up: -1
+        case .down: 1
+        default: 0
+        }
+        guard offset != 0, !catalogues.isEmpty else { return }
+        let current = selectedCatalogue.flatMap { catalogues.firstIndex(of: $0) }
+        let next = current.map { min(max($0 + offset, 0), catalogues.count - 1) } ?? 0
+        selectedCatalogue = catalogues[next]
     }
 
     /// Items dropped on their own catalogue are refused: a copy there is Duplicate's job.
@@ -62,34 +89,54 @@ struct MacCatalogueSidebar: View {
     }
 }
 
-// MARK: - Sidebar Row
 
-/// The catalogue's duotone as a small squircle, as its card has on iOS, with the count as the
-/// sidebar's own badge.
-private struct MacSidebarRow: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
+// MARK: - Selection
+
+/// The card is already coloured, so selection can't be a fill. `.accentRing` sits outside the
+/// card in the accent colour, as Photos and Finder's icon view do; `.edgeBar` is a pill inside it.
+private enum MacCardSelectionStyle {
+    case accentRing
+    case edgeBar
+}
+
+private struct MacSidebarCard: View {
+    static let style: MacCardSelectionStyle = .accentRing
+    static let ringWidth: CGFloat = 2
+    static let ringGap: CGFloat = 2
+    /// Reserved on every card, so a selected card isn't a different size from its neighbours.
+    static var ringPadding: CGFloat { style == .accentRing ? ringWidth + ringGap : 0 }
+    static var verticalInset: CGFloat {
+        max(0, AppConstants.CatalogueCard.rowSpacing / 2 - ringPadding)
+    }
+
+    @Environment(\.appearsActive) private var appearsActive
     let catalogue: Catalogue
+    let isSelected: Bool
 
     var body: some View {
-        let palette = catalogue.palette(for: colorScheme)
-        Label {
-            Text(catalogue.name)
-                .lineLimit(1)
-        } icon: {
-            CatalogueIconView(
-                icon: catalogue.icon,
-                color: palette.iconGlyph,
-                size: 12,
-                tileCornerRadius: 5
-            )
-            .frame(width: 22, height: 22)
-            .background(palette.fill, in: .rect(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-            .accessibilityHidden(true)
-        }
-        .badge(CatalogueSummary.itemCount(for: catalogue, in: modelContext))
-        .accessibilityIdentifier("catalogue-\(catalogue.name)")
+        CatalogueCardView(catalogue: catalogue)
+            .padding(Self.ringPadding)
+            .overlay {
+                if Self.style == .accentRing, isSelected {
+                    // Concentric with the card: its radius plus the padding.
+                    RoundedRectangle(
+                        cornerRadius: AppConstants.CatalogueCard.cornerRadius + Self.ringPadding,
+                        style: .continuous
+                    )
+                    // Grey in a background window, as system selection is.
+                    .strokeBorder(appearsActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary), lineWidth: Self.ringWidth)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if Self.style == .edgeBar, isSelected {
+                    Capsule()
+                        .fill(.white)
+                        .frame(width: 4, height: 22)
+                        .shadow(color: .black.opacity(0.25), radius: 1)
+                        .padding(.trailing, AppConstants.CatalogueCard.contentPadding)
+                }
+            }
+            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 #endif

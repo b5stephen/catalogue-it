@@ -403,6 +403,7 @@ struct MacCatalogueWorkspace: View {
             editCatalogue: { router?.edit(catalogue) },
             showStatistics: { showingStats = true },
             showRecentlyDeleted: { router?.showRecentlyDeleted() },
+            deleteCatalogue: { router?.requestDelete?(catalogue) },
             bulkEdit: selection.isEmpty ? nil : bulkEditActions(for: selection),
             findReplace: { showingFindReplace = true },
             fillDown: fillDownActiveColumn,

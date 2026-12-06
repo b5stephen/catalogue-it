@@ -25,12 +25,30 @@ nonisolated enum AppConstants {
     }
     /// Roomier than a standard row: catalogues are the entry point, and few.
     enum CatalogueCard {
+#if os(macOS)
+        // Sidebar-row scale rather than iOS card scale.
+        static let contentPadding: CGFloat = 8
+        /// On top of the sidebar's own ~16pt row inset.
+        static let horizontalInset: CGFloat = 0
+        static let rowSpacing: CGFloat = 12
+        static let iconPanel: CGFloat = 40
+        static let iconGlyph: CGFloat = 18
+        static let cornerRadius: CGFloat = 10
+        static let nameFont: Font = .body.weight(.semibold)
+        static let countFont: Font = .caption.weight(.semibold)
+#else
         static let contentPadding: CGFloat = 14
         static let horizontalInset: CGFloat = 16
         static let rowSpacing: CGFloat = 12
         /// Square at the card's minimum height; flush with the card, so it takes the card's own
         /// corners rather than a nested radius.
         static let iconPanel: CGFloat = 80
+        static let iconGlyph: CGFloat = 36
+        static let textSpacing: CGFloat = 6
+        static let cornerRadius: CGFloat = CornerRadius.card
+        static let nameFont: Font = .headline
+        static let countFont: Font = .subheadline
+#endif
     }
     /// The Add/Edit Catalogue form's header card.
     enum CatalogueHeader {

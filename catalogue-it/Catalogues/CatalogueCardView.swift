@@ -9,10 +9,11 @@ import SwiftData
 // MARK: - Catalogue Card View
 
 /// A `List` row, not a `LazyVStack` child, for `swipeActions`, `onMove` and the VoiceOver
-/// rotor. Gaps come from `listRowSpacing`, not insets, which would leave the swipe buttons
+/// rotor. On iOS gaps come from `listRowSpacing`, not insets, which would leave the swipe buttons
 /// taller than the card. The clear row background hides the system highlight, and the card is
 /// already coloured, so selection is an inset ring in its foreground colour. Nothing keeps a
-/// catalogue selected in the app today; `isSelected` serves the preview.
+/// catalogue selected in the app today (the Mac sidebar draws its own); `isSelected` serves the
+/// preview.
 struct CatalogueCardView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
@@ -21,7 +22,7 @@ struct CatalogueCardView: View {
     var isSelected: Bool = false
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: AppConstants.CornerRadius.card, style: .continuous)
+        RoundedRectangle(cornerRadius: AppConstants.CatalogueCard.cornerRadius, style: .continuous)
     }
 
     private var itemCount: Int {
@@ -39,19 +40,7 @@ struct CatalogueCardView: View {
         HStack(spacing: AppConstants.CatalogueCard.contentPadding) {
             iconPanel(palette)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(catalogue.name)
-                    .font(.headline)
-                    .foregroundStyle(palette.primaryText)
-                    .lineLimit(2)
-
-                Text(count == 1 ? "1 item" : "\(count) items")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.secondaryText)
-            }
-            .padding(.vertical, AppConstants.CatalogueCard.contentPadding)
-
-            Spacer(minLength: 0)
+            labels(count: count, palette: palette)
         }
         .frame(maxWidth: .infinity, minHeight: AppConstants.CatalogueCard.iconPanel, alignment: .leading)
         // The panel's corners come from this clip.
@@ -63,7 +52,10 @@ struct CatalogueCardView: View {
                 .fill(.background.secondary)
                 .overlay { shape.fill(palette.fill) }
                 .compositingGroup()
+#if !os(macOS)
+                // An NSTableView row clips its content, so on the Mac this shows as a tinted band.
                 .shadow(color: palette.shadow, radius: palette.shadowRadius, y: 3)
+#endif
         }
         // Over the content, so it rings a photo panel too. Inset, so a selected card isn't a
         // different size from its neighbours.
@@ -78,10 +70,55 @@ struct CatalogueCardView: View {
         .accessibilityIdentifier("catalogue-\(catalogue.name)")
     }
 
+#if os(macOS)
+    /// One line, so every card in the sidebar is the same height; the count is a badge on the
+    /// right, where a sidebar row's count sits.
+    private func labels(count: Int, palette: CataloguePalette) -> some View {
+        HStack(spacing: 6) {
+            Text(catalogue.name)
+                .font(AppConstants.CatalogueCard.nameFont)
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+                .help(catalogue.name)
+
+            Spacer(minLength: 0)
+
+            Text(count, format: .number)
+                .font(AppConstants.CatalogueCard.countFont)
+                .monospacedDigit()
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(palette.iconTint, in: .capsule)
+                .accessibilityLabel(count == 1 ? "1 item" : "\(count) items")
+        }
+        .padding(.vertical, AppConstants.CatalogueCard.contentPadding)
+        .padding(.trailing, AppConstants.CatalogueCard.contentPadding)
+    }
+#else
+    private func labels(count: Int, palette: CataloguePalette) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: AppConstants.CatalogueCard.textSpacing) {
+                Text(catalogue.name)
+                    .font(AppConstants.CatalogueCard.nameFont)
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(2)
+
+                Text(count == 1 ? "1 item" : "\(count) items")
+                    .font(AppConstants.CatalogueCard.countFont)
+                    .foregroundStyle(palette.secondaryText)
+            }
+            .padding(.vertical, AppConstants.CatalogueCard.contentPadding)
+
+            Spacer(minLength: 0)
+        }
+    }
+#endif
+
     /// Full height, so it grows with the text at larger sizes. Translucent rather than a colour,
     /// so it reads anywhere on the ramp; a photo covers it.
     private func iconPanel(_ palette: CataloguePalette) -> some View {
-        CatalogueIconView(icon: catalogue.icon, color: palette.iconGlyph, size: 36)
+        CatalogueIconView(icon: catalogue.icon, color: palette.iconGlyph, size: AppConstants.CatalogueCard.iconGlyph)
             .frame(width: AppConstants.CatalogueCard.iconPanel)
             .frame(maxHeight: .infinity)
             .background(palette.iconTint)

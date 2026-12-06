@@ -27,6 +27,7 @@ struct MacWorkspaceActions {
     var editCatalogue: () -> Void
     var showStatistics: () -> Void
     var showRecentlyDeleted: () -> Void
+    var deleteCatalogue: () -> Void
     /// `nil` with nothing selected.
     var bulkEdit: MacBulkEditActions?
     var findReplace: () -> Void
@@ -136,6 +137,9 @@ struct MacWorkspaceCommands: Commands {
                 .disabled(workspace == nil)
             Divider()
             Button("Recently Deleted") { workspace?.showRecentlyDeleted() }
+                .disabled(workspace == nil)
+            Divider()
+            Button("Delete Catalogue…") { workspace?.deleteCatalogue() }
                 .disabled(workspace == nil)
         }
 

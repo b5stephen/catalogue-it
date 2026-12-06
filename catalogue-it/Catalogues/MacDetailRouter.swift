@@ -33,6 +33,9 @@ final class MacDetailRouter {
 
     func showRecentlyDeleted() { route = .recentlyDeleted }
 
+    /// Set by `ContentView`, which owns the sidebar's selection and the delete confirmation.
+    var requestDelete: ((Catalogue) -> Void)?
+
     func showItems() { route = .items }
 }
 

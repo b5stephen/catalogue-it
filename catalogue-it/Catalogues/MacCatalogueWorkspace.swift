@@ -87,7 +87,8 @@ struct MacCatalogueWorkspace: View {
         isPreviewing ? selectedItems.first : nil
     }
 
-    var body: some View {
+    /// The filter bar, the items and the status bar: everything left of the inspector.
+    private var centre: some View {
         interactiveContent
             .overlay {
                 if pagination.items.isEmpty && !pagination.isLoadingMore && !isEntering {
@@ -117,12 +118,14 @@ struct MacCatalogueWorkspace: View {
             }
             .safeAreaBar(edge: .bottom) { statusBar }
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .background { MacCatalogueWash(catalogue: catalogue) }
-            .catalogueTint(catalogue)
-            .navigationTitle(catalogue.name)
-            .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
-            .toolbar { toolbarContent }
-            .inspector(isPresented: $showingInspector) {
+    }
+
+    var body: some View {
+        // The panel is laid out beside the table, not in an `.inspector` column: that column
+        // draws its own opaque background, hiding the wash the panel is meant to float on.
+        HStack(spacing: 0) {
+            centre
+            if showingInspector {
                 MacItemInspector(
                     catalogue: catalogue,
                     items: selectedItems,
@@ -133,88 +136,95 @@ struct MacCatalogueWorkspace: View {
                     onAddPhotos: { addPhotos($0, to: selection) },
                     onChoosePhotos: { showingPhotoImporter = true }
                 )
-                    .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+                .frame(width: 320)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            .onChange(of: previewItem?.persistentModelID, initial: true) { syncQuickLook() }
-            .onDisappear { if previewItem != nil { quickLookHost?.card = nil } }
-            .onDeleteCommand { requestDelete(selection) }
-            .task {
-                pagination.reset(fingerprint: fingerprint, context: modelContext)
-                PurgeService.purgeExpiredItems(for: catalogue, in: modelContext)
+        }
+        .background { MacCatalogueWash(catalogue: catalogue) }
+        .catalogueTint(catalogue)
+        .navigationTitle(catalogue.name)
+        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
+        .toolbar { toolbarContent }
+        .onChange(of: previewItem?.persistentModelID, initial: true) { syncQuickLook() }
+        .onDisappear { if previewItem != nil { quickLookHost?.card = nil } }
+        .onDeleteCommand { requestDelete(selection) }
+        .task {
+            pagination.reset(fingerprint: fingerprint, context: modelContext)
+            PurgeService.purgeExpiredItems(for: catalogue, in: modelContext)
+        }
+        .onAppear { pagination.startObservingStoreChanges() }
+        .onDisappear { pagination.stopObservingStoreChanges() }
+        .onChange(of: fingerprint) { old, new in
+            if !old.hasSameFilters(as: new) { selection.removeAll() }
+            pagination.reset(fingerprint: new, context: modelContext)
+        }
+        .onChange(of: searchText) { _, newValue in
+            Task {
+                try? await Task.sleep(for: .milliseconds(200))
+                if newValue == searchText { appliedSearchText = newValue }
             }
-            .onAppear { pagination.startObservingStoreChanges() }
-            .onDisappear { pagination.stopObservingStoreChanges() }
-            .onChange(of: fingerprint) { old, new in
-                if !old.hasSameFilters(as: new) { selection.removeAll() }
-                pagination.reset(fingerprint: new, context: modelContext)
+        }
+        .onChange(of: statusTabs) { reconcileFilters() }
+        .onChange(of: flagFields.map(\.fieldID)) { reconcileFilters() }
+        .sheet(isPresented: $showingColumns) {
+            MacColumnsEditor(catalogue: catalogue)
+        }
+        .sheet(isPresented: $showingStats) {
+            CatalogueStatsView(catalogue: catalogue)
+                .catalogueTint(catalogue)
+        }
+        .sheet(item: $exportRequest) { request in
+            ExportComposerView(catalogue: catalogue, request: request)
+                .catalogueTint(catalogue)
+        }
+        .confirmationDialog(
+            pendingDeletion.count == 1 ? "Delete 1 Item?" : "Delete \(pendingDeletion.count) Items?",
+            isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } }),
+            titleVisibility: .visible
+        ) {
+            Button("Move to Recently Deleted", role: .destructive) { delete(pendingDeletion) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            droppedPhotos.count == 1 ? "Add 1 Photo" : "Add \(droppedPhotos.count) Photos",
+            isPresented: Binding(get: { !droppedPhotos.isEmpty }, set: { if !$0 { droppedPhotos = [] } }),
+            titleVisibility: .visible
+        ) {
+            let photos = droppedPhotos
+            Button(photos.count == 1 ? "Create an Item" : "Create \(photos.count) Items") { createItems(fromPhotos: photos) }
+            if let item = selectedItems.first {
+                Button("Add to \(item.macTitle(in: catalogue))") { appendPhotos(photos, to: item) }
             }
-            .onChange(of: searchText) { _, newValue in
-                Task {
-                    try? await Task.sleep(for: .milliseconds(200))
-                    if newValue == searchText { appliedSearchText = newValue }
-                }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each new item gets one photo as its cover.")
+        }
+        .overlay {
+            if selectionState.showsProgress, let progress = selectionState.progress {
+                ProgressOverlay(
+                    current: progress.done,
+                    total: progress.total,
+                    preparingText: "Preparing…",
+                    processingText: { current, total in "Processing \(current) of \(total) items…" }
+                )
             }
-            .onChange(of: statusTabs) { reconcileFilters() }
-            .onChange(of: flagFields.map(\.fieldID)) { reconcileFilters() }
-            .sheet(isPresented: $showingColumns) {
-                MacColumnsEditor(catalogue: catalogue)
+        }
+        .overlay(alignment: .bottom) { bulkToast }
+        .sheet(item: $setFieldRequest) { request in
+            MacSetFieldForm(definition: request.definition, count: request.count) { value in
+                bulkSet(request.definition, value, on: request.ids)
             }
-            .sheet(isPresented: $showingStats) {
-                CatalogueStatsView(catalogue: catalogue)
-                    .catalogueTint(catalogue)
+        }
+        .sheet(isPresented: $showingFindReplace) { findReplaceSheet }
+        .fileImporter(isPresented: $showingPhotoImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let images = urls.compactMap { url -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
             }
-            .sheet(item: $exportRequest) { request in
-                ExportComposerView(catalogue: catalogue, request: request)
-                    .catalogueTint(catalogue)
-            }
-            .confirmationDialog(
-                pendingDeletion.count == 1 ? "Delete 1 Item?" : "Delete \(pendingDeletion.count) Items?",
-                isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } }),
-                titleVisibility: .visible
-            ) {
-                Button("Move to Recently Deleted", role: .destructive) { delete(pendingDeletion) }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog(
-                droppedPhotos.count == 1 ? "Add 1 Photo" : "Add \(droppedPhotos.count) Photos",
-                isPresented: Binding(get: { !droppedPhotos.isEmpty }, set: { if !$0 { droppedPhotos = [] } }),
-                titleVisibility: .visible
-            ) {
-                let photos = droppedPhotos
-                Button(photos.count == 1 ? "Create an Item" : "Create \(photos.count) Items") { createItems(fromPhotos: photos) }
-                if let item = selectedItems.first {
-                    Button("Add to \(item.macTitle(in: catalogue))") { appendPhotos(photos, to: item) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Each new item gets one photo as its cover.")
-            }
-            .overlay {
-                if selectionState.showsProgress, let progress = selectionState.progress {
-                    ProgressOverlay(
-                        current: progress.done,
-                        total: progress.total,
-                        preparingText: "Preparing…",
-                        processingText: { current, total in "Processing \(current) of \(total) items…" }
-                    )
-                }
-            }
-            .overlay(alignment: .bottom) { bulkToast }
-            .sheet(item: $setFieldRequest) { request in
-                MacSetFieldForm(definition: request.definition, count: request.count) { value in
-                    bulkSet(request.definition, value, on: request.ids)
-                }
-            }
-            .sheet(isPresented: $showingFindReplace) { findReplaceSheet }
-            .fileImporter(isPresented: $showingPhotoImporter, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
-                guard case .success(let urls) = result else { return }
-                let images = urls.compactMap { url -> Data? in
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    return try? Data(contentsOf: url)
-                }
-                if !images.isEmpty { addPhotos(images, to: selection) }
-            }
+            if !images.isEmpty { addPhotos(images, to: selection) }
+        }
     }
 
     /// Split from `body` to keep each modifier chain within the type-checker's budget.

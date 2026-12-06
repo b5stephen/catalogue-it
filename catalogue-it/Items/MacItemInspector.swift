@@ -27,8 +27,6 @@ struct MacItemInspector: View {
     var body: some View {
         content
             .modifier(MacInspectorPanel())
-            // The column's own background would hide the wash the panel is meant to float on.
-            .background { MacCatalogueWash(catalogue: catalogue) }
             .catalogueTint(catalogue)
     }
 
@@ -579,7 +577,7 @@ extension View {
     /// A card on the panel, for a group of rows or the notes.
     func macInspectorCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
-        return background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: shape)
+        return background(Color(nsColor: .controlBackgroundColor), in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
     }
 
@@ -657,7 +655,10 @@ private struct MacInspectorPanel: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.panelRadius, style: .continuous)
         content
             .clipShape(shape)
-            .background(.regularMaterial, in: shape)
+            // A material alone reads as a grey slab over the white table; most of the white
+            // is laid back on so the panel stays light, with the wash faintly through it.
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: shape)
+            .background(.ultraThinMaterial, in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
             .padding(Self.inset)

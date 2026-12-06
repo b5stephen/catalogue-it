@@ -118,12 +118,25 @@ struct FieldOptionsPersistenceTests {
 
     /// The coordinator behind a container, captured the way `RemoteChangeObserver` gets it:
     /// from the `NSPersistentStoreRemoteChange` notification a local save posts.
-    private func coordinator(observedDuring save: () throws -> Void) throws -> NSPersistentStoreCoordinator {
+    ///
+    /// Only the store at `url` counts. The test host is the app, whose own CloudKit store posts
+    /// this notification too wherever iCloud is reachable (Xcode Cloud's runners, not a slimmed
+    /// simulator); its coordinator has none of this test's history.
+    private func coordinator(
+        of url: URL,
+        observedDuring save: () throws -> Void
+    ) throws -> NSPersistentStoreCoordinator {
         final class Box: @unchecked Sendable { var coordinator: NSPersistentStoreCoordinator? }
         let box = Box()
+        let storeName = url.lastPathComponent
         let observer = NotificationCenter.default.addObserver(
             forName: .NSPersistentStoreRemoteChange, object: nil, queue: nil
-        ) { box.coordinator = $0.object as? NSPersistentStoreCoordinator }
+        ) { notification in
+            // The file name is a UUID, and survives the /var vs /private/var spelling.
+            guard (notification.userInfo?[NSPersistentStoreURLKey] as? URL)?.lastPathComponent == storeName
+            else { return }
+            box.coordinator = notification.object as? NSPersistentStoreCoordinator
+        }
         defer { NotificationCenter.default.removeObserver(observer) }
         try save()
         let deadline = Date.now.addingTimeInterval(5)
@@ -170,7 +183,7 @@ struct FieldOptionsPersistenceTests {
         let context = container.mainContext
         context.author = "main"
 
-        let coordinator = try coordinator {
+        let coordinator = try coordinator(of: url) {
             context.insert(Catalogue(name: "Warm-up"))
             try context.save()
         }
@@ -239,7 +252,7 @@ struct FieldOptionsPersistenceTests {
         let value = FieldValue(fieldDefinition: field, fieldType: .text)
         value.item = item
         main.insert(value)
-        let coordinator = try coordinator { try main.save() }
+        let coordinator = try coordinator(of: url) { try main.save() }
 
         // Written by "main": ignored.
         var merged = try await PersistentHistoryReader.mergedFieldContent(

@@ -135,10 +135,10 @@ struct FieldOptionsPersistenceTests {
 
     /// Two fields whose options get edited across three saves, with the history read the
     /// remote-change pass makes between them. Every option must still be there at the end.
-    private func editOptionsAcrossSaves(
+    @MainActor private func editOptionsAcrossSaves(
         in context: ModelContext,
-        readingHistory: (ModelContext) throws -> Void
-    ) throws -> (status: FieldDefinition, owned: FieldDefinition) {
+        readingHistory: @MainActor (ModelContext) async throws -> Void
+    ) async throws -> (status: FieldDefinition, owned: FieldDefinition) {
         let catalogue = Catalogue(name: "Films")
         context.insert(catalogue)
         let status = FieldDefinition(name: "Status", fieldType: .optionList, priority: 0)
@@ -146,11 +146,11 @@ struct FieldOptionsPersistenceTests {
         for field in [status, owned] { context.insert(field); field.catalogue = catalogue }
         status.optionListOptions = OptionListOptions(options: ["Alpha"])
         try context.save()
-        try readingHistory(context)
+        try await readingHistory(context)
 
         owned.booleanOptions = BooleanOptions(flagIconName: "heart.fill")
         try context.save()
-        try readingHistory(context)
+        try await readingHistory(context)
 
         // A save that assigns nothing composite on `owned` still rewrites its composite.
         status.optionListOptions = OptionListOptions(options: ["Alpha", "Beta"])
@@ -162,7 +162,7 @@ struct FieldOptionsPersistenceTests {
     /// The regression this file exists for (Sept 2026): the remote-change pass reads history
     /// after every save, and doing that through `ModelContext.fetchHistory` left every
     /// composite column NULL from the second save on. The Core Data reader must not.
-    @Test @MainActor func compositesSurviveSavesAfterACoreDataHistoryFetch() throws {
+    @Test @MainActor func compositesSurviveSavesAfterACoreDataHistoryFetch() async throws {
         let url = makeStoreURL()
         defer { removeStore(at: url) }
 
@@ -174,8 +174,8 @@ struct FieldOptionsPersistenceTests {
             context.insert(Catalogue(name: "Warm-up"))
             try context.save()
         }
-        let fields = try editOptionsAcrossSaves(in: context) { _ in
-            _ = try PersistentHistoryReader.mergedFieldContent(
+        let fields = try await editOptionsAcrossSaves(in: context) { _ in
+            _ = try await PersistentHistoryReader.mergedFieldContent(
                 coordinator: coordinator, since: .date(.distantPast), excludingAuthor: "main")
         }
         #expect(fields.status.optionListOptions?.options == ["Alpha", "Beta"])
@@ -207,12 +207,12 @@ struct FieldOptionsPersistenceTests {
         if: ProcessInfo.processInfo.environment["FETCHHISTORY_CANARY"] == "1",
         "Poisons every container in the process; run it alone with FETCHHISTORY_CANARY=1"
     ))
-    @MainActor func fetchHistoryStillWipesComposites() throws {
+    @MainActor func fetchHistoryStillWipesComposites() async throws {
         let url = makeStoreURL()
         defer { removeStore(at: url) }
 
         let container = try openContainer(at: url)
-        let fields = try editOptionsAcrossSaves(in: container.mainContext) { context in
+        let fields = try await editOptionsAcrossSaves(in: container.mainContext) { context in
             _ = try context.fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())
         }
         withKnownIssue("ModelContext.fetchHistory breaks composite encoding (iOS 26.5, 27.0)") {
@@ -222,7 +222,7 @@ struct FieldOptionsPersistenceTests {
 
     /// The reader reports the item behind a merged value, and only for content written by
     /// another author: the main context's own saves and derived-only rewrites start nothing.
-    @Test @MainActor func historyReaderReportsItemsWithMergedFieldContent() throws {
+    @Test @MainActor func historyReaderReportsItemsWithMergedFieldContent() async throws {
         let url = makeStoreURL()
         defer { removeStore(at: url) }
 
@@ -242,7 +242,7 @@ struct FieldOptionsPersistenceTests {
         let coordinator = try coordinator { try main.save() }
 
         // Written by "main": ignored.
-        var merged = try PersistentHistoryReader.mergedFieldContent(
+        var merged = try await PersistentHistoryReader.mergedFieldContent(
             coordinator: coordinator, since: .date(.distantPast), excludingAuthor: "main")
         #expect(merged.itemCreatedDates.isEmpty)
         let token = try #require(merged.newestToken)
@@ -255,7 +255,7 @@ struct FieldOptionsPersistenceTests {
         otherValue.textValue = "Alien"
         try other.save()
 
-        merged = try PersistentHistoryReader.mergedFieldContent(
+        merged = try await PersistentHistoryReader.mergedFieldContent(
             coordinator: coordinator, since: .token(token), excludingAuthor: "main")
         #expect(merged.itemCreatedDates == [item.createdDate])
         let afterEdit = try #require(merged.newestToken)
@@ -263,7 +263,7 @@ struct FieldOptionsPersistenceTests {
         // The same author rewriting only derived columns: ignored.
         otherValue.sortKey = "alien"
         try other.save()
-        merged = try PersistentHistoryReader.mergedFieldContent(
+        merged = try await PersistentHistoryReader.mergedFieldContent(
             coordinator: coordinator, since: .token(afterEdit), excludingAuthor: "main")
         #expect(merged.itemCreatedDates.isEmpty)
     }

@@ -41,11 +41,13 @@ nonisolated enum PersistentHistoryReader {
         coordinator: NSPersistentStoreCoordinator,
         since start: Start,
         excludingAuthor mainAuthor: String
-    ) throws -> MergedFieldContent {
+    ) async throws -> MergedFieldContent {
         let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
         context.persistentStoreCoordinator = coordinator
 
-        return try context.performAndWait {
+        // `perform`, not `performAndWait`: the caller is the main actor, which would otherwise block
+        // on this lower-priority queue for the whole fetch (a priority inversion).
+        return try await context.perform {
             var result = MergedFieldContent()
             // Built here: the request isn't Sendable, the closure is.
             let request: NSPersistentHistoryChangeRequest

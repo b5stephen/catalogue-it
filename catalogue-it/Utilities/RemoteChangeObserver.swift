@@ -123,7 +123,7 @@ enum RemoteChangeObserver {
     private static func recomputeDerivedColumnsForMergedValues(in context: ModelContext) async {
         let itemDates: Set<Date>
         do {
-            itemDates = try mergedFieldContent()
+            itemDates = try await mergedFieldContent()
         } catch {
             logger.error("History fetch failed: \(error, privacy: .public)")
             return
@@ -165,7 +165,7 @@ enum RemoteChangeObserver {
 
     /// `createdDate` of every item whose `FieldValue`s another context inserted or changed since the
     /// last pass. Empty until a notification has handed over the coordinator.
-    private static func mergedFieldContent() throws -> Set<Date> {
+    private static func mergedFieldContent() async throws -> Set<Date> {
         guard let coordinator else {
             if !loggedMissingCoordinator {
                 loggedMissingCoordinator = true
@@ -174,7 +174,7 @@ enum RemoteChangeObserver {
             return []
         }
         let start: PersistentHistoryReader.Start = lastHistoryToken.map { .token($0) } ?? .date(launchDate)
-        let merged = try PersistentHistoryReader.mergedFieldContent(
+        let merged = try await PersistentHistoryReader.mergedFieldContent(
             coordinator: coordinator, since: start, excludingAuthor: mainContextAuthor)
         // Advances on a read, not a recompute: a failed save doesn't revisit these.
         if let newest = merged.newestToken { lastHistoryToken = newest }

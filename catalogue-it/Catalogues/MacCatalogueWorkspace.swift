@@ -90,6 +90,8 @@ struct MacCatalogueWorkspace: View {
     /// The filter bar, the items and the status bar: everything left of the inspector.
     private var centre: some View {
         interactiveContent
+            .contentMargins(.trailing, trailingOverlayInset, for: .scrollContent)
+            .environment(\.macTrailingOverlayInset, trailingOverlayInset)
             .overlay {
                 if pagination.items.isEmpty && !pagination.isLoadingMore && !isEntering {
                     CatalogueEmptyStateView(
@@ -120,11 +122,14 @@ struct MacCatalogueWorkspace: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
+    private static let inspectorWidth: CGFloat = 320
+
+    private var trailingOverlayInset: CGFloat { showingInspector ? Self.inspectorWidth : 0 }
+
     var body: some View {
-        // The panel is laid out beside the table, not in an `.inspector` column: that column
-        // draws its own opaque background, hiding the wash the panel is meant to float on.
-        HStack(spacing: 0) {
-            centre
+        // The panel floats over the items rather than taking an `.inspector` column, which
+        // draws its own opaque background: the items run under it, inset to clear it at rest.
+        centre.overlay(alignment: .trailing) {
             if showingInspector {
                 MacItemInspector(
                     catalogue: catalogue,
@@ -136,7 +141,7 @@ struct MacCatalogueWorkspace: View {
                     onAddPhotos: { addPhotos($0, to: selection) },
                     onChoosePhotos: { showingPhotoImporter = true }
                 )
-                .frame(width: 320)
+                .frame(width: Self.inspectorWidth)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
@@ -510,6 +515,7 @@ struct MacCatalogueWorkspace: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .padding(.trailing, trailingOverlayInset)
     }
 
     // MARK: - Status Bar
@@ -531,6 +537,7 @@ struct MacCatalogueWorkspace: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .padding(.horizontal, 12)
+            .padding(.trailing, trailingOverlayInset)
             .frame(height: 26)
         }
     }

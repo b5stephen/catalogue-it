@@ -655,9 +655,9 @@ private struct MacInspectorPanel: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.panelRadius, style: .continuous)
         content
             .clipShape(shape)
-            // A material alone reads as a grey slab over the white table; most of the white
-            // is laid back on so the panel stays light, with the wash faintly through it.
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: shape)
+            // A material alone reads as a grey slab over the white table; white is laid back
+            // on so the panel stays as light as the page, with the rows blurred through it.
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.85), in: shape)
             .background(.ultraThinMaterial, in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.08), radius: 12, y: 4)

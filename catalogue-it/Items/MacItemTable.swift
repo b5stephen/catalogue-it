@@ -26,6 +26,7 @@ struct MacItemTable: NSViewRepresentable {
     let keys: MacTableKeyActions
 
     @Environment(\.macRecentlyAdded) private var recentlyAdded
+    @Environment(\.macTrailingOverlayInset) private var trailingOverlayInset
     @AppStorage(MacItemTable.groupHeadersKey) private var showsGroupHeaders = false
 
     /// Per Mac, for every catalogue: a reading preference rather than part of the catalogue.
@@ -40,6 +41,10 @@ struct MacItemTable: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        // Added to the automatic insets, so the toolbar's top inset still applies.
+        if scrollView.additionalSafeAreaInsets.right != trailingOverlayInset {
+            scrollView.additionalSafeAreaInsets.right = trailingOverlayInset
+        }
         let generation = ThumbnailCacheState.shared.generation
         let rows = items.map {
             MacItemRow(item: $0, modifiedDate: $0.modifiedDate, generation: generation,

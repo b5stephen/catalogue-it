@@ -52,6 +52,9 @@ struct MacNewCatalogueAction {
 extension EnvironmentValues {
     /// Items just made, shown highlighted for a moment.
     @Entry var macRecentlyAdded: Set<PersistentIdentifier> = []
+    /// How far the floating inspector covers the trailing edge: scroll content stays clear of it
+    /// at rest but runs underneath.
+    @Entry var macTrailingOverlayInset: CGFloat = 0
 }
 
 extension FocusedValues {

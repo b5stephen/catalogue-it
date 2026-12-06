@@ -324,30 +324,21 @@ struct MacMultiItemInspector: View {
         // Read for its dependency: a bulk write merges in from the actor without observation
         // firing, so the shared values and flag states below would otherwise go stale.
         let _ = ThumbnailCacheState.shared.generation
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(isAllMatching ? "All \(count) Items" : "\(count) Items")
-                        .font(.title3.weight(.semibold))
-                    Text("Changes apply to every selected item.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: MacInspectorMetrics.contentInset) {
+                header
 
-            Section {
-                ForEach(rowFields) { definition in
-                    if definition == catalogue.statusField {
-                        statusRow(definition)
-                    } else {
-                        fieldRow(definition)
+                MacInspectorGroup {
+                    ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
+                        if definition == catalogue.statusField {
+                            statusRow(definition, isFirst: index == 0)
+                        } else {
+                            fieldRow(definition, isFirst: index == 0)
+                        }
                     }
                 }
-            }
 
-            if !actions.booleanFields.isEmpty {
-                Section {
+                if !actions.booleanFields.isEmpty {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                         ForEach(actions.booleanFields) { definition in
                             let state = actions.flagState(definition)
@@ -356,34 +347,39 @@ struct MacMultiItemInspector: View {
                             }
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 }
-            }
 
-            Section("Notes") {
-                TextField("Append to Notes", text: $noteText, prompt: Text("Add a line to every item's notes"), axis: .vertical)
-                    .labelsHidden()
-                    .lineLimit(2...6)
-                HStack {
-                    Spacer()
+                VStack(alignment: .trailing, spacing: 6) {
+                    TextField("Append to Notes", text: $noteText, prompt: Text("Add a line to every item's notes"), axis: .vertical)
+                        .labelsHidden()
+                        .textFieldStyle(.plain)
+                        .lineLimit(2...6)
                     Button("Append to Notes") {
                         onAppendNotes(noteText)
                         noteText = ""
                     }
+                    .controlSize(.small)
                     .disabled(noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
+                .padding(8)
+                .macInspectorCard()
 
-            Section {
-                Button("Add Photos to All…", systemImage: "photo.badge.plus") { onChoosePhotos() }
-                    .buttonStyle(.borderless)
-                Text("Or drop photos here. They go after each item's own.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button("Add Photos to All…", systemImage: "photo.badge.plus") { onChoosePhotos() }
+                        .buttonStyle(.borderless)
+                    Text("Or drop photos here. They go after each item's own.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .macInspectorCard()
             }
+            .padding(MacInspectorMetrics.contentInset)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .safeAreaBar(edge: .bottom) {
+            MacInspectorFooter { Text("⌘Z undoes each change in one step") }
+        }
         .dropDestination(for: ImportedPhoto.self) { photos, _ in
             let images = photos.map(\.data)
             if !images.isEmpty { onAddPhotos(images) }
@@ -399,30 +395,58 @@ struct MacMultiItemInspector: View {
         }
     }
 
+    /// Up to three of the selected items' photos fanned out, then the count.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !items.isEmpty {
+                HStack(spacing: -18) {
+                    ForEach(items.prefix(3)) { item in
+                        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        ItemThumbnailView(key: ThumbnailKey(item: item))
+                            .frame(width: 52, height: 52)
+                            .clipShape(shape)
+                            .overlay(shape.strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2))
+                            .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isAllMatching ? "All \(count) Items" : "\(count) Items Selected")
+                    .font(.title3.weight(.semibold))
+                Text("Changes apply to all \(count).")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
     /// A segmented control while the options fit, none raised when the items differ.
     @ViewBuilder
-    private func statusRow(_ definition: FieldDefinition) -> some View {
+    private func statusRow(_ definition: FieldDefinition, isFirst: Bool) -> some View {
         let options = definition.optionListOptions?.options ?? []
         if definition.fieldType == .optionList, (2...3).contains(options.count) {
-            LabeledContent(definition.name) {
+            MacInspectorRow(label: definition.name, isFirst: isFirst) {
                 MacSegmentedControl(
                     segments: options.map { MacSegment(value: Optional($0), label: $0) },
                     selection: Binding(
                         get: { commonValue(definition) },
                         set: { if let option = $0 { actions.set(definition, .text(option)) } }
-                    )
+                    ),
+                    fillsWidth: true
                 )
                 .accessibilityLabel(definition.name)
             }
         } else {
-            fieldRow(definition)
+            fieldRow(definition, isFirst: isFirst)
         }
     }
 
     /// The shared value, or Mixed; clicking opens the field's editor.
-    private func fieldRow(_ definition: FieldDefinition) -> some View {
+    private func fieldRow(_ definition: FieldDefinition, isFirst: Bool) -> some View {
         let common = commonValue(definition)
-        return LabeledContent(definition.name) {
+        return MacInspectorRow(label: definition.name, isFirst: isFirst) {
             Button {
                 editing = definition
             } label: {
@@ -431,10 +455,12 @@ struct MacMultiItemInspector: View {
                         .foregroundStyle(common == nil ? .secondary : .primary)
                         .italic(common == nil)
                         .lineLimit(1)
+                    Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down")
                         .imageScale(.small)
                         .foregroundStyle(.tertiary)
                 }
+                .frame(maxWidth: .infinity)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)

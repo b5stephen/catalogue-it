@@ -27,6 +27,8 @@ struct MacItemInspector: View {
     var body: some View {
         content
             .modifier(MacInspectorPanel())
+            // The column's own background would hide the wash the panel is meant to float on.
+            .background { MacCatalogueWash(catalogue: catalogue) }
             .catalogueTint(catalogue)
     }
 
@@ -106,38 +108,36 @@ private struct MacSingleItemInspector: View {
             fieldIDs: definitions.map(\.fieldID)
         )
 
-        Form {
-            // The header slot, which a grouped form draws without a card, so the photo sits
-            // on the panel rather than in a box of its own.
-            Section {
-                ForEach(rowFields) { definition in
-                    if definition == catalogue.statusField {
-                        statusRow(definition)
-                    } else {
-                        fieldRow(definition)
+        ScrollView {
+            VStack(alignment: .leading, spacing: MacInspectorMetrics.contentInset) {
+                header
+                if !rowFields.isEmpty {
+                    MacInspectorGroup {
+                        ForEach(Array(rowFields.enumerated()), id: \.element.id) { index, definition in
+                            if definition == catalogue.statusField {
+                                statusRow(definition, isFirst: index == 0)
+                            } else {
+                                fieldRow(definition, isFirst: index == 0)
+                            }
+                        }
                     }
                 }
-            } header: {
-                header
-            }
-
-            if !booleanFields.isEmpty {
-                Section {
+                if !booleanFields.isEmpty {
                     flagTiles
                 }
-            }
-
-            Section {
                 TextField("Notes", text: $notes, prompt: Text("Notes"), axis: .vertical)
                     .labelsHidden()
+                    .textFieldStyle(.plain)
                     .lineLimit(3...12)
                     .focused($focus, equals: .notes)
-            } footer: {
-                datesLine
+                    .padding(8)
+                    .macInspectorCard()
             }
+            .padding(MacInspectorMetrics.contentInset)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .safeAreaBar(edge: .bottom) {
+            MacInspectorFooter { datesLine }
+        }
         // Providers rather than `dropDestination`, to turn away a photo dragged out of an
         // inspector, which would otherwise come back as a copy.
         .onDrop(of: [.image], isTargeted: $isDropTargeted) { providers in
@@ -194,9 +194,6 @@ private struct MacSingleItemInspector: View {
                 Text("Added \(added) · edited \(edited)")
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .help("Added \(item.createdDate.formatted(full)), last edited \(item.modifiedDate.formatted(full))")
     }
 
@@ -211,7 +208,7 @@ private struct MacSingleItemInspector: View {
     @ViewBuilder
     private var header: some View {
         let photos = sortedPhotos
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if photos.isEmpty {
                 MacAddPhotosArea(action: onChoosePhotos)
             } else {
@@ -225,8 +222,6 @@ private struct MacSingleItemInspector: View {
             }
             titleView
         }
-        .foregroundStyle(.primary)
-        .padding(.bottom, 4)
     }
 
     private func filmstrip(_ photos: [ItemPhoto], shown: Int) -> some View {
@@ -325,7 +320,7 @@ private struct MacSingleItemInspector: View {
     // MARK: Fields
 
     @ViewBuilder
-    private func fieldRow(_ definition: FieldDefinition) -> some View {
+    private func fieldRow(_ definition: FieldDefinition, isFirst: Bool) -> some View {
         let id = definition.fieldID
         if drafts[id] != nil {
             let binding = Binding<FieldValueDraft> {
@@ -336,19 +331,22 @@ private struct MacSingleItemInspector: View {
                 // field only hands its value over on those same two events.
                 if definition.fieldType != .text { commit(id) }
             }
-            FieldInputView(label: definition.name, draft: binding)
-                .focused($focus, equals: .field(id))
-                .onSubmit { commit(id) }
+            MacInspectorRow(label: definition.name, isFirst: isFirst) {
+                FieldInputView(label: definition.name, draft: binding)
+                    .macInspectorValueStyle()
+                    .focused($focus, equals: .field(id))
+                    .onSubmit { commit(id) }
+            }
         }
     }
 
     /// A segmented control while the options fit across the inspector; a menu past that.
     @ViewBuilder
-    private func statusRow(_ definition: FieldDefinition) -> some View {
+    private func statusRow(_ definition: FieldDefinition, isFirst: Bool) -> some View {
         let id = definition.fieldID
         let options = definition.optionListOptions?.options ?? []
         if definition.fieldType == .optionList, (2...3).contains(options.count), drafts[id] != nil {
-            LabeledContent(definition.name) {
+            MacInspectorRow(label: definition.name, isFirst: isFirst) {
                 MacSegmentedControl(
                     segments: options.map { MacSegment(value: $0, label: $0) },
                     selection: Binding(
@@ -357,12 +355,13 @@ private struct MacSingleItemInspector: View {
                             drafts[id]?.textValue = newValue
                             commit(id)
                         }
-                    )
+                    ),
+                    fillsWidth: true
                 )
                 .accessibilityLabel(definition.name)
             }
         } else {
-            fieldRow(definition)
+            fieldRow(definition, isFirst: isFirst)
         }
     }
 
@@ -377,7 +376,6 @@ private struct MacSingleItemInspector: View {
                 }
             }
         }
-        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
     }
 
     private func commit(_ id: UUID) {
@@ -450,14 +448,14 @@ private struct MacInspectorHero: View {
     @State private var sharp: (id: PersistentIdentifier, image: Image)?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: MacInspectorPanel.innerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
         let image = sharp?.id == photo.persistentModelID
             ? sharp?.image : (photo.thumbnailData ?? photo.imageData).asImage()
         // Overlays on a fixed frame: in a ZStack the fill layer's overflow would size the stack,
         // and the fitted photo would then be cropped to it.
         Color.clear
             .frame(maxWidth: .infinity)
-            .frame(height: 220)
+            .frame(height: 180)
             .overlay {
                 if let image {
                     MacPhotoBackdrop(image: image)
@@ -488,7 +486,7 @@ private struct MacAddPhotosArea: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: MacInspectorPanel.innerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: "photo.badge.plus")
@@ -567,23 +565,97 @@ struct MacFlagTile: View {
         .accessibilityAddTraits(.isToggle)
     }
 }
+// MARK: - Layout
+
+enum MacInspectorMetrics {
+    /// Between the panel's edge and everything in it, on every side.
+    static let contentInset: CGFloat = 10
+    static let panelRadius = AppConstants.CornerRadius.card
+    /// Concentric with the panel (see the `card-design` skill).
+    static let innerRadius = panelRadius - contentInset
+}
+
+extension View {
+    /// A card on the panel, for a group of rows or the notes.
+    func macInspectorCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.innerRadius, style: .continuous)
+        return background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: shape)
+            .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
+    }
+
+    /// Controls sit borderless in the card, so values read as text that can be edited in place.
+    func macInspectorValueStyle() -> some View {
+        labelsHidden()
+            .textFieldStyle(.plain)
+            .buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Rows of `MacInspectorRow` on one card. A grid, so every value starts at the same edge: the
+/// label column is as wide as the longest label.
+struct MacInspectorGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
+            content
+        }
+        .padding(.horizontal, 10)
+        .macInspectorCard()
+    }
+}
+
+struct MacInspectorRow<Value: View>: View {
+    let label: String
+    let isFirst: Bool
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        if !isFirst {
+            Divider().gridCellUnsizedAxes(.horizontal)
+        }
+        GridRow {
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                // No flexible frame: the grid would hand a flexible label column spare width.
+                .help(label)
+            value
+                .frame(minHeight: 30)
+        }
+    }
+}
+
+/// Pinned to the panel's foot.
+struct MacInspectorFooter<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            content
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+        }
+    }
+}
+
 // MARK: - Panel
 
 /// The inspector floats as a rounded panel over the catalogue's wash, as the sidebar does,
 /// rather than filling its column edge to edge.
 private struct MacInspectorPanel: ViewModifier {
     private static let inset: CGFloat = 8
-    private static let radius = AppConstants.CornerRadius.card
-    /// A grouped form insets its content about 19pt at the sides but only 11pt at the top;
-    /// the top is raised to match, so the photo sits the same distance from every edge.
-    private static let extraTopMargin: CGFloat = 8
-    /// `radius − inset` is below zero at that inset, so a small radius rather than square.
-    static let innerRadius: CGFloat = 4
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MacInspectorMetrics.panelRadius, style: .continuous)
         content
-            .contentMargins(.top, Self.extraTopMargin, for: .scrollContent)
             .clipShape(shape)
             .background(.regularMaterial, in: shape)
             .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))

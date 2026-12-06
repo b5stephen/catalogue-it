@@ -45,6 +45,8 @@ struct MacSegment<Value: Hashable>: Identifiable {
 struct MacSegmentedControl<Value: Hashable>: View {
     let segments: [MacSegment<Value>]
     @Binding var selection: Value
+    /// Equal segments across the offered width, rather than each sized to its label.
+    var fillsWidth = false
 
     @Namespace private var namespace
 
@@ -86,7 +88,7 @@ struct MacSegmentedControl<Value: Hashable>: View {
         }
         .padding(2)
         .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8, style: .continuous))
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !fillsWidth, vertical: false)
         .accessibilityElement(children: .contain)
     }
 }

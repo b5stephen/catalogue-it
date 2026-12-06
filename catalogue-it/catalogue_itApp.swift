@@ -64,6 +64,8 @@ struct catalogue_itApp: App {
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 480, height: 660)
+        // A standard-height title bar: the window holds one card, not a workspace.
+        .windowToolbarStyle(.unifiedCompact)
         .restorationBehavior(.disabled)
 
         WindowGroup("Photo", id: MacWindowID.photo, for: MacPhotoWindowValue.self) { $value in

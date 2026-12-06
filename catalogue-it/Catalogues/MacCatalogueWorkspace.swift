@@ -135,6 +135,8 @@ struct MacCatalogueWorkspace: View {
                 )
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
+            // After the inspector, so the card can float over it too.
+            .overlay { previewOverlay }
             .onDeleteCommand { requestDelete(selection) }
             .task {
                 pagination.reset(fingerprint: fingerprint, context: modelContext)
@@ -238,7 +240,6 @@ struct MacCatalogueWorkspace: View {
                 withAnimation(.snappy(duration: 0.15)) { isDropTargeted = targeted }
             }
             .overlay { dropGlow }
-            .overlay { previewOverlay }
             // The table takes these itself (`tableKeys`); here they would also reach a cell's
             // AppKit editor's keys first.
             .onKeyPress(.space) {
@@ -330,23 +331,26 @@ struct MacCatalogueWorkspace: View {
     @ViewBuilder
     private var previewOverlay: some View {
         if let item = previewItem {
-            MacItemPreviewCard(
-                catalogue: catalogue,
-                item: item,
-                photoIndex: $photoIndex,
-                placement: .floating(
-                    onClose: { togglePreview() },
-                    onPopOut: { openInWindows([item.persistentModelID]) }
+            // A layer of its own, made fresh each time the card opens: dragging redraws only it.
+            MacFloatingPreviewLayer { offset in
+                MacItemPreviewCard(
+                    catalogue: catalogue,
+                    item: item,
+                    photoIndex: $photoIndex,
+                    placement: .floating(
+                        offset: offset,
+                        onClose: { togglePreview() },
+                        onPopOut: { openInWindows([item.persistentModelID]) }
+                    )
                 )
-            )
-            .frame(width: 520)
-            .frame(maxHeight: 680)
-            // Thick material, not clear glass: the details have to read over a busy gallery.
-            .background(.thickMaterial)
-            .clipShape(.rect(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
-            .padding(32)
+                .frame(width: 520)
+                .frame(maxHeight: 680)
+                // Thick material, not clear glass: the details have to read over a busy gallery.
+                .background(.thickMaterial)
+                .clipShape(.rect(cornerRadius: 26, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
+            }
             .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
     }

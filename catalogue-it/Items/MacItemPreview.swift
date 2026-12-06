@@ -13,10 +13,10 @@ import SwiftData
 /// window of its own. Fields follow the catalogue's column order and hidden set.
 struct MacItemPreviewCard: View {
     enum Placement {
-        /// Over the items. `onPopOut` moves it into a window.
-        case floating(onClose: () -> Void, onPopOut: () -> Void)
-        /// In its own window. `onBringBack` returns it to the main window.
-        case window(onBringBack: () -> Void)
+        /// Over the items, moved by dragging it to `offset`. `onPopOut` moves it into a window.
+        case floating(offset: Binding<CGSize>, onClose: () -> Void, onPopOut: () -> Void)
+        /// In its own window, whose title bar holds the window's controls.
+        case window
     }
 
     let catalogue: Catalogue
@@ -28,7 +28,7 @@ struct MacItemPreviewCard: View {
         // Read here so a merge that bypasses observation still redraws.
         let _ = ThumbnailCacheState.shared.generation
         VStack(spacing: 0) {
-            MacPreviewPhotos(item: item, index: $photoIndex)
+            MacPreviewPhotos(item: item, index: $photoIndex, dragOffset: dragOffset)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -42,12 +42,31 @@ struct MacItemPreviewCard: View {
                     }
                 }
                 .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // The scroll view takes the mouse over its whole area, so the drag area is
+                // inside it, stretched over the empty space below the details.
+                .frame(maxWidth: .infinity, minHeight: detailsHeight, alignment: .topLeading)
+                .background { dragArea }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
+                detailsHeight = height
+            }
         }
+        .background { dragArea }
         .overlay(alignment: .topTrailing) { controls }
         .catalogueTint(catalogue)
+    }
+
+    @State private var detailsHeight: CGFloat = 0
+
+    /// Behind the content, so it only takes drags that start on empty space: text stays
+    /// selectable and buttons keep their clicks.
+    private var dragArea: some View {
+        Color.clear.contentShape(.rect).modifier(MacPreviewDragArea(offset: dragOffset))
+    }
+
+    private var dragOffset: Binding<CGSize>? {
+        if case .floating(let offset, _, _) = placement { offset } else { nil }
     }
 
     // MARK: Title
@@ -96,14 +115,13 @@ struct MacItemPreviewCard: View {
     private var controls: some View {
         HStack(spacing: 6) {
             switch placement {
-            case .floating(let onClose, let onPopOut):
+            case .floating(_, let onClose, let onPopOut):
                 Button("Open in New Window", systemImage: "arrow.up.forward.app", action: onPopOut)
                     .help("Open in a separate window")
                 Button("Close", systemImage: "xmark", action: onClose)
                     .help("Close (Space)")
-            case .window(let onBringBack):
-                Button("Show in Main Window", systemImage: "arrow.down.backward.and.arrow.up.forward.rectangle", action: onBringBack)
-                    .help("Move back into the main window")
+            case .window:
+                EmptyView()
             }
         }
         .labelStyle(.iconOnly)
@@ -120,6 +138,7 @@ struct MacItemPreviewCard: View {
 private struct MacPreviewPhotos: View {
     let item: CatalogueItem
     @Binding var index: Int
+    let dragOffset: Binding<CGSize>?
     @State private var images: [NSImage] = []
     @State private var isZoomed = false
     @State private var isPinching = false
@@ -152,7 +171,10 @@ private struct MacPreviewPhotos: View {
                     }
                     .clipped()
                     .contentShape(.rect)
-                    .macOpensPhotoWindow(item: item, index: min(max(index, 0), images.count - 1))
+                    // Alongside the zoom view's gestures rather than competing with them, which
+                    // cut drags short. A zoomed photo pans instead.
+                    .modifier(MacPreviewDragArea(offset: dragOffset, isEnabled: !isZoomed && !isPinching,
+                                                 isSimultaneous: true))
                 .overlay(alignment: .bottom) {
                     if images.count > 1 { pageDots }
                 }
@@ -211,6 +233,82 @@ private struct MacPreviewPhotos: View {
     }
 }
 
+// MARK: - Dragging
+
+/// Drags the floating card by its photo or empty space. The pop-out window has none: it moves
+/// by its title bar like any window.
+private struct MacPreviewDragArea: ViewModifier {
+    let offset: Binding<CGSize>?
+    var isEnabled = true
+    var isSimultaneous = false
+    /// Keyed by where the drag began: a drag cancelled by a competing gesture never reaches
+    /// `onEnded`, and the next one must not resume from the old start, or the card jumps back.
+    @State private var dragStart: (location: CGPoint, offset: CGSize)?
+
+    func body(content: Content) -> some View {
+        if let offset {
+            let drag = dragGesture(offset)
+            if isSimultaneous {
+                content.simultaneousGesture(drag, isEnabled: isEnabled)
+            } else {
+                content.gesture(drag, isEnabled: isEnabled)
+            }
+        } else {
+            content
+        }
+    }
+
+    private func dragGesture(_ offset: Binding<CGSize>) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { value in
+                if dragStart?.location != value.startLocation {
+                    dragStart = (value.startLocation, offset.wrappedValue)
+                }
+                guard let start = dragStart?.offset else { return }
+                offset.wrappedValue = CGSize(width: start.width + value.translation.width,
+                                             height: start.height + value.translation.height)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+}
+
+// MARK: - Floating Layer
+
+/// Holds the Quick Look card over the workspace: centred on the window, not on the table, and
+/// dragged within it. Its position lives here, so a drag redraws this layer only, not the table.
+struct MacFloatingPreviewLayer<Card: View>: View {
+    @ViewBuilder let card: (Binding<CGSize>) -> Card
+    @State private var offset: CGSize = .zero
+    @State private var cardSize: CGSize = .zero
+
+    private static var margin: CGFloat { 32 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let area = proxy.frame(in: .global)
+            // The workspace starts after the sidebar; half that to the left is the window's middle.
+            let centring = -area.minX / 2
+            card(Binding(get: { offset }, set: { offset = clamped($0, in: area, centring: centring) }))
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+                .padding(Self.margin)
+                .offset(x: centring + offset.width, y: offset.height)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    /// Clear of the sidebar to the left (it draws over the card) and inside the workspace,
+    /// which already ends below the toolbar; the card may cover the inspector.
+    private func clamped(_ proposed: CGSize, in area: CGRect, centring: CGFloat) -> CGSize {
+        guard cardSize.width > 0 else { return proposed }
+        let halfWidth = cardSize.width / 2, halfHeight = cardSize.height / 2
+        let minX = area.minX + halfWidth - (area.midX + centring)
+        let maxX = area.maxX - halfWidth - (area.midX + centring)
+        let maxY = max(area.height / 2 - halfHeight, 0)
+        return CGSize(width: min(max(proposed.width, min(minX, maxX)), max(minX, maxX)),
+                      height: min(max(proposed.height, -maxY), maxY))
+    }
+}
+
 // MARK: - Pop-Out Window
 
 /// The scene value of the item windows; the main window picks up a bring-back request through
@@ -237,16 +335,20 @@ struct MacItemWindow: View {
                     catalogue: catalogue,
                     item: item,
                     photoIndex: $photoIndex,
-                    placement: .window(onBringBack: {
-                        MacPreviewRequests.shared.pending = itemID
-                        dismissWindow()
-                    })
+                    placement: .window
                 )
-                // The photo runs up under a clear title bar; the title stays for the Window menu.
-                .ignoresSafeArea(.container, edges: .top)
                 .navigationTitle(item.macTitle(in: catalogue))
-                .toolbar(removing: .title)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        // Picture in Picture's "put back" symbol, as a plain title-bar icon.
+                        Button("Show in Main Window", systemImage: "pip.enter") {
+                            MacPreviewRequests.shared.pending = itemID
+                            dismissWindow()
+                        }
+                        .help("Move back into the main window")
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
                 .onKeyPress(.leftArrow) { photoIndex = max(photoIndex - 1, 0); return .handled }
                 .onKeyPress(.rightArrow) { photoIndex = min(photoIndex + 1, max(item.photos.count - 1, 0)); return .handled }
             } else {

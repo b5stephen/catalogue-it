@@ -51,6 +51,7 @@ struct catalogue_itApp: App {
             .modelContainer(sharedModelContainer)
             .commands {
                 ImportCommands()
+                SidebarCommands()
                 MacWorkspaceCommands()
 #if DEBUG
                 DebugCommands()

@@ -91,6 +91,8 @@ struct MacTableKeyActions {
     var copy: () -> String?
     /// Anything the table doesn't paste into a column itself.
     var paste: () -> Void
+    /// The outlined cell's column, which Fill Down (⌃⌘D) acts on.
+    var activeColumnChanged: (String?) -> Void
 }
 
 // MARK: - Row

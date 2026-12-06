@@ -51,6 +51,8 @@ struct MacCatalogueWorkspace: View {
     @State private var setFieldRequest: MacSetFieldRequest?
     @State private var showingFindReplace = false
     @State private var showingPhotoImporter = false
+    /// The table's outlined column, for Fill Down from the menu bar.
+    @State private var activeColumnID: String?
 
     init(catalogue: Catalogue) {
         self.catalogue = catalogue
@@ -113,6 +115,7 @@ struct MacCatalogueWorkspace: View {
                     }
                 }
             }
+            .safeAreaBar(edge: .bottom) { statusBar }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { MacCatalogueWash(catalogue: catalogue) }
             .catalogueTint(catalogue)
@@ -392,8 +395,28 @@ struct MacCatalogueWorkspace: View {
             showStatistics: { showingStats = true },
             showRecentlyDeleted: { showingRecentlyDeleted = true },
             bulkEdit: selection.isEmpty ? nil : bulkEditActions(for: selection),
-            findReplace: { showingFindReplace = true }
+            findReplace: { showingFindReplace = true },
+            fillDown: fillDownActiveColumn,
+            moveToRecentlyDeleted: selection.isEmpty ? nil : { requestDelete(selection) },
+            exportSelection: { share(selection) },
+            hasSelection: !selection.isEmpty,
+            stepStatusTab: statusTabs.count < 2 ? nil : { step in stepStatusTab(step) }
         )
+    }
+
+    /// The table's outlined column, down through the picked rows.
+    private var fillDownActiveColumn: (() -> Void)? {
+        guard isTableMode, selection.count > 1, !selectsAllMatching,
+              let field = catalogue.macColumns.first(where: { $0.id == activeColumnID })?.field
+        else { return nil }
+        return { fillDown(field, in: selection) }
+    }
+
+    /// Wraps at the ends, as ⌃⇥ does between tabs elsewhere.
+    private func stepStatusTab(_ step: Int) {
+        let tabs = statusTabs.map(\.tab)
+        guard let index = tabs.firstIndex(of: statusTab) else { return }
+        statusTab = tabs[(index + step + tabs.count) % tabs.count]
     }
 
     /// Rows lay out lazily, so a row near the end coming into view pulls in the next page.
@@ -426,7 +449,8 @@ struct MacCatalogueWorkspace: View {
                 return true
             },
             copy: copySelectionText,
-            paste: { paste([]) }
+            paste: { paste([]) },
+            activeColumnChanged: { activeColumnID = $0 }
         )
     }
 
@@ -463,14 +487,40 @@ struct MacCatalogueWorkspace: View {
                 .toggleStyle(MacFilterTokenStyle())
             }
             Spacer(minLength: 0)
-            Text(countLabel)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .contentTransition(.numericText())
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    // MARK: - Status Bar
+
+    private var statusBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 6) {
+                if let sortLabel {
+                    Text(sortLabel)
+                    Text(verbatim: "·").accessibilityHidden(true)
+                }
+                Text(countLabel)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 26)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var sortLabel: String? {
+        guard let column = catalogue.macColumns.first(where: { $0.sortKey == catalogue.sortFieldKey }) else { return nil }
+        return catalogue.sortDirection == ItemSortDirection.ascending.rawValue
+            ? String(localized: "Sorted by \(column.title), ascending")
+            : String(localized: "Sorted by \(column.title), descending")
     }
 
     private var countLabel: String {
@@ -712,7 +762,7 @@ struct MacCatalogueWorkspace: View {
                 if undoManager?.undoActionName == toast.actionName { undoManager?.undo() }
                 selectionState.bulkToast = nil
             }
-            .padding(.bottom, 18)
+            .padding(.bottom, 38)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: toast.id) {
                 try? await Task.sleep(for: .seconds(6))

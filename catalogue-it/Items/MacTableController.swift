@@ -77,7 +77,9 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
     private(set) var isApplying = false
 
     /// The column a paste or Return applies to, outlined on the selected row.
-    var activeColumnID: String?
+    var activeColumnID: String? {
+        didSet { if activeColumnID != oldValue { config?.keys.activeColumnChanged(activeColumnID) } }
+    }
     var editSession: MacCellEditSession?
     /// In `NSEvent.timestamp`'s time base.
     var editBeganAt: TimeInterval = 0
@@ -685,12 +687,19 @@ final class MacTableRowView: NSTableRowView {
         didSet { if isHovered != oldValue { needsDisplay = true } }
     }
 
-    /// Inset from the visible part of the row: columns wider than the viewport would otherwise
-    /// cut off the rounded end.
+    /// Rounded and inset only at the row's real ends. Where the row runs on past the viewport
+    /// (scrolled sideways, under the inspector or sidebar), the fill runs off the visible edge,
+    /// so a cut-off row doesn't look finished.
     private var shape: NSBezierPath {
         let visible = visibleRect
-        let rect = visible.isEmpty ? bounds : NSRect(x: visible.minX, y: bounds.minY, width: visible.width, height: bounds.height)
-        return NSBezierPath(roundedRect: rect.insetBy(dx: 6, dy: 1), xRadius: 8, yRadius: 8)
+        let inset: CGFloat = 6, overhang: CGFloat = 12
+        var minX = bounds.minX + inset, maxX = bounds.maxX - inset
+        if !visible.isEmpty {
+            if visible.minX > minX { minX = visible.minX - overhang }
+            if visible.maxX < maxX { maxX = visible.maxX + overhang }
+        }
+        let rect = NSRect(x: minX, y: bounds.minY + 1, width: maxX - minX, height: bounds.height - 2)
+        return NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
     }
 
     override func drawBackground(in dirtyRect: NSRect) {

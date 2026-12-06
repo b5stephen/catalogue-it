@@ -30,6 +30,15 @@ struct MacWorkspaceActions {
     /// `nil` with nothing selected.
     var bulkEdit: MacBulkEditActions?
     var findReplace: () -> Void
+    /// `nil` unless two or more table rows are picked and a field column is outlined.
+    var fillDown: (() -> Void)?
+    /// `nil` with nothing selected.
+    var moveToRecentlyDeleted: (() -> Void)?
+    /// With nothing selected, everything the filters show.
+    var exportSelection: () -> Void
+    var hasSelection: Bool
+    /// `nil` with fewer than two status tabs.
+    var stepStatusTab: ((Int) -> Void)?
 }
 
 /// A struct, not a bare closure, so the focused value can hold it without the macro's warning.
@@ -69,10 +78,19 @@ struct MacWorkspaceCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option])
         }
 
+        CommandGroup(after: .importExport) {
+            Button(workspace?.hasSelection == true ? "Export Selection…" : "Export…") { workspace?.exportSelection() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(workspace == nil)
+        }
+
         CommandGroup(after: .pasteboard) {
             Button("Duplicate") { workspace?.duplicate?() }
                 .keyboardShortcut("d")
                 .disabled(workspace?.duplicate == nil)
+            Button("Fill Down") { workspace?.fillDown?() }
+                .keyboardShortcut("d", modifiers: [.command, .control])
+                .disabled(workspace?.fillDown == nil)
         }
 
         CommandGroup(before: .sidebar) {
@@ -101,6 +119,13 @@ struct MacWorkspaceCommands: Commands {
             Button("Columns…") { workspace?.showColumns() }
                 .disabled(workspace == nil)
             Divider()
+            Button("Next Status") { workspace?.stepStatusTab?(1) }
+                .keyboardShortcut(.tab, modifiers: .control)
+                .disabled(workspace?.stepStatusTab == nil)
+            Button("Previous Status") { workspace?.stepStatusTab?(-1) }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                .disabled(workspace?.stepStatusTab == nil)
+            Divider()
         }
 
         CommandMenu("Catalogue") {
@@ -128,6 +153,22 @@ struct MacWorkspaceCommands: Commands {
             Button("Find & Replace…") { workspace?.findReplace() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(workspace == nil)
+            Divider()
+            Button("Move to Recently Deleted") { moveToRecentlyDeleted() }
+                .keyboardShortcut(.delete)
+                .disabled(workspace?.moveToRecentlyDeleted == nil)
+        }
+    }
+}
+
+extension MacWorkspaceCommands {
+    /// A menu's key equivalent wins over the text view being typed in, where ⌘⌫ deletes to the
+    /// start of the line; it is passed on there rather than deleting items.
+    private func moveToRecentlyDeleted() {
+        if NSApp.keyWindow?.firstResponder is NSTextView {
+            NSApp.sendAction(#selector(NSResponder.deleteToBeginningOfLine(_:)), to: nil, from: nil)
+        } else {
+            workspace?.moveToRecentlyDeleted?()
         }
     }
 }

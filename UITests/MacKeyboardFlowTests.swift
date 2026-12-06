@@ -71,8 +71,8 @@ final class MacKeyboardFlowTests: XCTestCase {
         itemText("Test Item").click()
         app.typeKey("a", modifierFlags: .command)
 
-        XCTAssertTrue(app.staticTexts["2 Items"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Changes apply to every selected item."].exists)
+        XCTAssertTrue(app.staticTexts["2 Items Selected"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Changes apply to all 2."].exists)
     }
 
     func testDoubleClickEditsACellInPlaceAndUndoRestoresIt() throws {

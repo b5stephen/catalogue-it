@@ -93,6 +93,10 @@ struct MacTableKeyActions {
     var escape: () -> Bool
     /// ← and →, which step the preview's photos while it is open.
     var stepPhoto: (Int) -> Bool
+    /// ↑ and ↓, which step through a previewed selection instead of moving it.
+    var stepItem: (Int) -> Bool
+    /// Return while the preview is open, which edits its item in the inspector.
+    var edit: () -> Bool
     var copy: () -> String?
     /// Anything the table doesn't paste into a column itself.
     var paste: () -> Void

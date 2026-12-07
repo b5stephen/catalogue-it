@@ -10,11 +10,12 @@ import SwiftData
 // MARK: - Mac Item Preview Card
 
 /// A read-only look at one item, as Quick Look gives a file: floating over the items, or in a
-/// window of its own. Fields follow the catalogue's column order and hidden set.
+/// window of its own. Fields follow the catalogue's column order and hidden set; empty ones are
+/// left out.
 struct MacItemPreviewCard: View {
     enum Placement {
-        /// Over the items, moved by dragging it to `offset`. `onPopOut` moves it into a window.
-        case floating(offset: Binding<CGSize>, onClose: () -> Void, onPopOut: () -> Void)
+        /// Over the items, moved by dragging it to `offset`.
+        case floating(MacFloatingPreview)
         /// In its own window, whose title bar holds the window's controls.
         case window
     }
@@ -24,40 +25,69 @@ struct MacItemPreviewCard: View {
     @Binding var photoIndex: Int
     let placement: Placement
 
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var detailsHeight: CGFloat = 0
+
+    /// Without photos, the band shows the first two values, so the list starts after them.
+    private static let subtitleCount = 2
+
+    private var isWindow: Bool {
+        if case .window = placement { true } else { false }
+    }
+
     var body: some View {
         // Read here so a merge that bypasses observation still redraws.
         let _ = ThumbnailCacheState.shared.generation
+        let values = filledColumns
+        let hasPhotos = !item.photos.isEmpty
         VStack(spacing: 0) {
-            MacPreviewPhotos(item: item, index: $photoIndex, dragOffset: dragOffset)
+            if hasPhotos {
+                MacPreviewPhotos(item: item, index: $photoIndex, dragOffset: dragOffset,
+                                 arrowsStepPhotos: isWindow)
+            } else {
+                MacPreviewBand(catalogue: catalogue,
+                               subtitle: values.prefix(Self.subtitleCount).map(\.value).joined(separator: " · "))
+                    .background { dragArea }
+            }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    titleRow
-                    details
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(item.macTitle(in: catalogue))
+                            .font(.title2.weight(.semibold))
+                            .textSelection(.enabled)
+                        badges
+                    }
+                    details(hasPhotos ? values : Array(values.dropFirst(Self.subtitleCount)))
                     if let notes = item.notes, !notes.isEmpty {
                         Divider()
                         Text(notes)
                             .font(.body)
                             .textSelection(.enabled)
                     }
+                    Divider()
+                    MacItemDatesLine(item: item)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(20)
                 // The scroll view takes the mouse over its whole area, so the drag area is
                 // inside it, stretched over the empty space below the details.
                 .frame(maxWidth: .infinity, minHeight: detailsHeight, alignment: .topLeading)
                 .background { dragArea }
+                .background(alignment: .top) { wash }
             }
             .scrollBounceBehavior(.basedOnSize)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                 detailsHeight = height
             }
+
+            footer
         }
         .background { dragArea }
-        .overlay(alignment: .topTrailing) { controls }
+        .overlay(alignment: .top) { controls }
         .catalogueTint(catalogue)
     }
-
-    @State private var detailsHeight: CGFloat = 0
 
     /// Behind the content, so it only takes drags that start on empty space: text stays
     /// selectable and buttons keep their clicks.
@@ -66,72 +96,281 @@ struct MacItemPreviewCard: View {
     }
 
     private var dragOffset: Binding<CGSize>? {
-        if case .floating(let offset, _, _) = placement { offset } else { nil }
+        if case .floating(let floating) = placement { floating.offset } else { nil }
     }
 
-    // MARK: Title
+    /// The catalogue's colour behind the title, fading out down the card, as on iOS.
+    private var wash: some View {
+        LinearGradient(
+            colors: [catalogue.palette(for: colorScheme).tint.opacity(0.13), .clear],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 160)
+        .allowsHitTesting(false)
+    }
 
-    private var titleRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(item.macTitle(in: catalogue))
-                .font(.title2.weight(.semibold))
-                .textSelection(.enabled)
-            Spacer(minLength: 8)
-            ForEach(catalogue.iconBadgeFields.filter { item.isOn($0) }) { flag in
-                if let icon = flag.flagIconName {
-                    Image(systemName: icon)
-                        .symbolVariant(.fill)
-                        .foregroundStyle(flag.flagColor ?? .accentColor)
-                        .accessibilityLabel(flag.name)
+    // MARK: Badges
+
+    /// Status, then each icon flag that is on, by name: the details leave both out.
+    @ViewBuilder
+    private var badges: some View {
+        let flags = catalogue.iconBadgeFields.filter { item.isOn($0) }
+        let status = catalogue.statusField.flatMap { field in
+            field.statusLabel(for: item.statusValue).map { (label: $0, tint: field.statusChipTint(for: item.statusValue)) }
+        }
+        if status != nil || !flags.isEmpty {
+            MacBadgeFlow(spacing: 6) {
+                if let status {
+                    MacPreviewBadge(tint: status.tint) {
+                        Circle().fill(status.tint).frame(width: 7, height: 7)
+                    } label: {
+                        Text(status.label)
+                    }
                 }
-            }
-            if let status = catalogue.statusField, let label = status.statusLabel(for: item.statusValue) {
-                FieldChipView(text: label, tint: status.statusChipTint(for: item.statusValue))
+                ForEach(flags) { flag in
+                    MacPreviewBadge(tint: flag.flagColor ?? catalogue.palette(for: colorScheme).tint) {
+                        if let icon = flag.flagIconName {
+                            Image(systemName: icon).symbolVariant(.fill)
+                        }
+                    } label: {
+                        Text(flag.name)
+                    }
+                }
             }
         }
     }
 
     // MARK: Details
 
-    private var details: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 8) {
-            ForEach(catalogue.macDetailColumns) { column in
-                GridRow {
-                    Text(column.title)
-                        .foregroundStyle(.secondary)
-                        .gridColumnAlignment(.trailing)
-                    Text(item.macDisplayValue(for: column))
-                        .textSelection(.enabled)
-                        .foregroundStyle(item.macDisplayValue(for: column) == "—" ? .tertiary : .primary)
+    private struct Value: Identifiable {
+        let column: MacItemColumn
+        let value: String
+        var id: String { column.id }
+    }
+
+    private var filledColumns: [Value] {
+        // The dates line below already says when the item was added.
+        catalogue.macPreviewColumns.compactMap { column in
+            guard column.kind != .dateAdded else { return nil }
+            let value = item.macDisplayValue(for: column)
+            return value == MacItemColumn.emptyValue ? nil : Value(column: column, value: value)
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ values: [Value]) -> some View {
+        if !values.isEmpty {
+            Divider()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 8) {
+                ForEach(values) { entry in
+                    GridRow {
+                        Text(entry.column.title)
+                            .foregroundStyle(.secondary)
+                            .gridColumnAlignment(.trailing)
+                        Text(entry.value)
+                            .textSelection(.enabled)
+                    }
                 }
             }
+            .font(.callout)
         }
-        .font(.callout)
     }
 
     // MARK: Controls
 
     @ViewBuilder
     private var controls: some View {
-        HStack(spacing: 6) {
-            switch placement {
-            case .floating(_, let onClose, let onPopOut):
-                Button("Open in New Window", systemImage: "arrow.up.forward.app", action: onPopOut)
-                    .help("Open in a separate window")
-                Button("Close", systemImage: "xmark", action: onClose)
+        if case .floating(let floating) = placement {
+            HStack(spacing: 6) {
+                Button("Close", systemImage: "xmark", action: floating.onClose)
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
                     .help("Close (Space)")
+                if let position = floating.position {
+                    Text(position)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .glassEffect(.regular, in: .capsule)
+                }
+                Spacer()
+                Button("Edit", action: floating.onEdit)
+                    .buttonBorderShape(.capsule)
+                    .help("Edit in the inspector (Return)")
+                Button("Open in New Window", systemImage: "arrow.up.forward.app", action: floating.onPopOut)
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
+                    .help("Open in a separate window (⌘O)")
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            // Plain glass over the photo: the catalogue colour would fight it.
+            .tint(nil)
+            .foregroundStyle(.primary)
+            .padding(12)
+        }
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        let hasPhotoSteps = item.photos.count > 1
+        return HStack(spacing: 12) {
+            switch placement {
+            case .floating(let floating):
+                keyHint(floating.itemKeys, "item")
+                if hasPhotoSteps { keyHint(floating.photoKeys, "photo") }
+                keyHint("Return", "edit")
+                keyHint("⌘O", "pop out")
+                Spacer(minLength: 8)
+                keyHint("Space", "close")
             case .window:
-                EmptyView()
+                if hasPhotoSteps { keyHint("←→", "photo") }
+                keyHint("Return", "edit")
+                keyHint("Space", "put back")
+                Spacer(minLength: 8)
+                keyHint("⌘W", "close")
             }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        // Plain glass over the photo: the catalogue colour would fight it.
-        .tint(nil)
-        .foregroundStyle(.primary)
-        .padding(12)
+        .font(.caption)
+        .lineLimit(1)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 9)
+        .background(.quaternary.opacity(0.5))
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func keyHint(_ keys: String, _ action: LocalizedStringKey) -> some View {
+        HStack(spacing: 4) {
+            Text(keys).fontWeight(.semibold).foregroundStyle(.primary)
+            Text(action)
+        }
+        .fixedSize()
+    }
+}
+
+/// What the floating card needs from the window it floats in.
+struct MacFloatingPreview {
+    let offset: Binding<CGSize>
+    /// "2 of 6", when previewing a selection; `nil` for a single item.
+    let position: String?
+    /// The keys that step the item, which differ between the table and the grids.
+    let itemKeys: String
+    let photoKeys: String
+    let onClose: () -> Void
+    let onEdit: () -> Void
+    let onPopOut: () -> Void
+}
+
+// MARK: - Band
+
+/// The header of an item without photos: the catalogue's own colour, icon and two values.
+private struct MacPreviewBand: View {
+    let catalogue: Catalogue
+    let subtitle: String
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = catalogue.palette(for: colorScheme)
+        Rectangle()
+            .fill(palette.fill)
+            .frame(height: 118)
+            .overlay(alignment: .bottomTrailing) {
+                // Below the buttons, cropped by the band's bottom edge.
+                CatalogueIconView(icon: catalogue.icon, color: palette.primaryText, size: 76, tileCornerRadius: 18)
+                    .frame(width: 96, height: 96)
+                    .opacity(0.13)
+                    .offset(x: 10, y: 34)
+                    .accessibilityHidden(true)
+            }
+            .clipped()
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 10) {
+                    CatalogueIconView(icon: catalogue.icon, color: palette.iconGlyph, size: 17, tileCornerRadius: 10)
+                        .frame(width: 34, height: 34)
+                        .background(palette.iconTint, in: .rect(cornerRadius: 10, style: .continuous))
+                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text(subtitle)
+                        .font(.callout)
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+            }
+    }
+}
+
+// MARK: - Badges
+
+private struct MacPreviewBadge<Icon: View, Label: View>: View {
+    let tint: Color
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        HStack(spacing: 5) {
+            icon
+            label
+        }
+        .font(.caption.weight(.semibold))
+        .lineLimit(1)
+        .foregroundStyle(tint)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(tint.opacity(0.15), in: .capsule)
+    }
+}
+
+/// Lays badges in rows, wrapping when a row is full.
+private struct MacBadgeFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(for: subviews, width: proposal.width ?? .infinity)
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: rows.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(for: subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(for subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            if needed > width, !rows[rows.count - 1].indices.isEmpty {
+                rows.append(Row())
+            }
+            var row = rows[rows.count - 1]
+            row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }
 
@@ -142,6 +381,8 @@ private struct MacPreviewPhotos: View {
     let item: CatalogueItem
     @Binding var index: Int
     let dragOffset: Binding<CGSize>?
+    /// Off in the floating card, where the table and grid own the arrow keys.
+    let arrowsStepPhotos: Bool
     @State private var images: [NSImage] = []
     @State private var isZoomed = false
     @State private var isPinching = false
@@ -259,9 +500,11 @@ private struct MacPreviewPhotos: View {
     private var pageButtons: some View {
         HStack {
             Button("Previous Photo", systemImage: "chevron.left") { index = max(index - 1, 0) }
+                .keyboardShortcut(arrowsStepPhotos ? KeyboardShortcut(.leftArrow, modifiers: []) : nil)
                 .disabled(index == 0)
             Spacer()
             Button("Next Photo", systemImage: "chevron.right") { index = min(index + 1, images.count - 1) }
+                .keyboardShortcut(arrowsStepPhotos ? KeyboardShortcut(.rightArrow, modifiers: []) : nil)
                 .disabled(index >= images.count - 1)
         }
         .labelStyle(.iconOnly)
@@ -400,6 +643,21 @@ private struct MacTrackpadSwipe: ViewModifier {
     }
 }
 
+// MARK: - Preview Keys
+
+/// The preview's keys, for the grids, whose own arrow and Return handlers would otherwise take
+/// them first. The table gets the same through `MacTableKeyActions`.
+struct MacPreviewKeyActions {
+    /// Steps through a previewed selection; `false` when none is being previewed.
+    var stepItem: (Int) -> Bool
+    /// Return; `false` when the card isn't open.
+    var edit: () -> Bool
+}
+
+extension EnvironmentValues {
+    @Entry var macPreviewKeys: MacPreviewKeyActions? = nil
+}
+
 // MARK: - Floating Layer
 
 /// The window's Quick Look card. The window draws it, above the sidebar, which would otherwise
@@ -481,23 +739,32 @@ struct MacItemWindow: View {
                 .navigationTitle(item.macTitle(in: catalogue))
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
+                        // Toolbar shortcuts, not onKeyPress: nothing in this window takes focus.
+                        Button("Edit", systemImage: "pencil") { bringBack(editing: true) }
+                            .keyboardShortcut(.return, modifiers: [])
+                            .help("Edit in the main window (Return)")
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .primaryAction) {
                         // Picture in Picture's "put back" symbol, as a plain title-bar icon.
-                        Button("Show in Main Window", systemImage: "pip.enter") {
-                            MacPreviewRequests.shared.pending = itemID
-                            dismissWindow()
-                        }
-                        .help("Move back into the main window")
+                        Button("Show in Main Window", systemImage: "pip.enter") { bringBack(editing: false) }
+                            .keyboardShortcut(.space, modifiers: [])
+                            .help("Move back into the main window (Space)")
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
-                .onKeyPress(.leftArrow) { photoIndex = max(photoIndex - 1, 0); return .handled }
-                .onKeyPress(.rightArrow) { photoIndex = min(photoIndex + 1, max(item.photos.count - 1, 0)); return .handled }
             } else {
                 ContentUnavailableView("Item Not Available", systemImage: "questionmark.square.dashed",
                                        description: Text("It may have been deleted."))
             }
         }
         .frame(minWidth: 380, idealWidth: 480, minHeight: 420, idealHeight: 640)
+    }
+
+    private func bringBack(editing: Bool) {
+        MacPreviewRequests.shared.editsPending = editing
+        MacPreviewRequests.shared.pending = itemID
+        dismissWindow()
     }
 }
 
@@ -509,5 +776,140 @@ struct MacItemWindow: View {
 final class MacPreviewRequests {
     static let shared = MacPreviewRequests()
     var pending: PersistentIdentifier?
+    /// With `pending`: open the item in the inspector to edit, rather than in the card.
+    var editsPending = false
 }
+// MARK: - Previews
+
+#if DEBUG
+/// Built in place: a Mac preview runs the whole app, on an in-memory store (`usesIsolatedStore`).
+@MainActor
+private enum MacPreviewCardSample {
+    static func make(withPhotos: Bool) -> (ModelContainer, Catalogue, CatalogueItem) {
+        let container = try! ModelContainer(
+            for: Schema(versionedSchema: CatalogueSchemaCurrent.self),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        )
+        // The card loads full photos through this container.
+        ThumbnailLoader.container = container
+        let context = container.mainContext
+        let catalogue = withPhotos
+            ? Catalogue(name: "Model Aircraft", iconName: "airplane", colorHex: "#E8590C")
+            : Catalogue(name: "Books", iconName: "books.vertical", colorHex: "#2F6FDB")
+        context.insert(catalogue)
+
+        var definitions: [FieldDefinition] = []
+        func field(_ name: String, _ type: FieldType, role: DisplayRole = .none,
+                   configure: (FieldDefinition) -> Void = { _ in }) -> FieldDefinition {
+            let definition = FieldDefinition(name: name, fieldType: type, priority: definitions.count, displayRole: role)
+            context.insert(definition)
+            definition.catalogue = catalogue
+            configure(definition)
+            definitions.append(definition)
+            return definition
+        }
+
+        let item = CatalogueItem()
+        context.insert(item)
+        item.catalogue = catalogue
+        var values: [FieldValue] = []
+        func set(_ definition: FieldDefinition, _ assign: (FieldValue) -> Void) {
+            let value = FieldValue(fieldDefinition: definition, fieldType: definition.fieldType)
+            context.insert(value)
+            assign(value)
+            value.sortKey = SortKeyEncoder.sortKey(for: value)
+            value.item = item
+            values.append(value)
+        }
+        func flag(_ name: String, icon: String) -> FieldDefinition {
+            field(name, .boolean, role: .flagFilter) { $0.booleanOptions = BooleanOptions(flagIconName: icon) }
+        }
+
+        if withPhotos {
+            set(field("Name", .text)) { $0.textValue = "Spitfire Mk IX" }
+            set(field("Kit maker", .text)) { $0.textValue = "Eduard" }
+            set(field("Scale", .text)) { $0.textValue = "1:48" }
+            set(field("Price", .number) {
+                $0.numberOptions = NumberOptions(format: .currency, precision: 2)
+            }) { $0.numberValue = 54.95 }
+            set(field("Status", .optionList, role: .statusTabs) {
+                $0.optionListOptions = OptionListOptions(options: ["Wishlist", "In stash", "Built"])
+            }) { $0.textValue = "Built" }
+            set(flag("Favourite", icon: "star")) { $0.boolValue = true }
+            set(flag("Aftermarket", icon: "wrench.adjustable")) { $0.boolValue = true }
+            item.notes = "Built out of the box with Eduard photo-etch. Invasion stripes hand-painted."
+            for index in 0..<3 {
+                if let data = TestDataGenerator.makePhotoData(index: index * 4 + 1) {
+                    let photo = ItemPhoto(imageData: data, priority: index)
+                    context.insert(photo)
+                    photo.item = item
+                }
+            }
+        } else {
+            set(field("Title", .text)) { $0.textValue = "The Left Hand of Darkness" }
+            set(field("Author", .text)) { $0.textValue = "Ursula K. Le Guin" }
+            set(field("Published", .number) {
+                $0.numberOptions = NumberOptions(usesGroupingSeparator: false)
+            }) { $0.numberValue = 1969 }
+            set(field("Publisher", .text)) { $0.textValue = "Ace" }
+            set(field("Format", .optionList) {
+                $0.optionListOptions = OptionListOptions(options: ["Paperback", "Hardback"])
+            }) { $0.textValue = "Paperback" }
+            set(field("Pages", .number)) { $0.numberValue = 304 }
+            _ = field("Shelf", .text)
+            set(field("Status", .optionList, role: .statusTabs) {
+                $0.optionListOptions = OptionListOptions(options: ["To read", "Reading", "Read"])
+            }) { $0.textValue = "Read" }
+            set(flag("Signed", icon: "signature")) { $0.boolValue = true }
+            _ = flag("First edition", icon: "star")
+            item.notes = "Hainish cycle. The 1976 Ace reprint with the Leo and Diane Dillon cover."
+        }
+        item.createdDate = .now.addingTimeInterval(-86_400 * 280)
+        item.modifiedDate = .now.addingTimeInterval(-86_400)
+        ItemDerivedColumns.refresh(on: item, fieldValues: values, definitions: definitions)
+        try? context.save()
+        return (container, catalogue, item)
+    }
+}
+
+private struct MacPreviewCardSampleView: View {
+    let withPhotos: Bool
+    let position: String?
+    @State private var sample: (ModelContainer, Catalogue, CatalogueItem)?
+    @State private var photoIndex = 1
+    @State private var offset = CGSize.zero
+
+    var body: some View {
+        let (container, catalogue, item) = sample ?? MacPreviewCardSample.make(withPhotos: withPhotos)
+        MacItemPreviewCard(
+            catalogue: catalogue,
+            item: item,
+            photoIndex: $photoIndex,
+            placement: .floating(MacFloatingPreview(
+                offset: $offset, position: position, itemKeys: "↑↓", photoKeys: "←→",
+                onClose: {}, onEdit: {}, onPopOut: {}
+            ))
+        )
+        .frame(width: 520)
+        .frame(maxHeight: 680)
+        .background(.thickMaterial)
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
+        .padding(40)
+        .frame(width: 600, height: 840)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .modelContainer(container)
+        .onAppear { if sample == nil { sample = (container, catalogue, item) } }
+    }
+}
+
+#Preview("Preview card, no photos") {
+    MacPreviewCardSampleView(withPhotos: false, position: nil)
+}
+
+#Preview("Preview card, photos, selection") {
+    MacPreviewCardSampleView(withPhotos: true, position: "2 of 6")
+}
+#endif
 #endif

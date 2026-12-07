@@ -224,7 +224,7 @@ enum TestDataGenerator {
     // MARK: - Photo Generation
 
     /// CoreGraphics only, no UIKit/AppKit.
-    private static func makePhotoData(index: Int) -> Data? {
+    static func makePhotoData(index: Int) -> Data? {
         let width = 400, height = 300
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(

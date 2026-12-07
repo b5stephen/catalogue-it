@@ -75,6 +75,38 @@ final class MacKeyboardFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Changes apply to all 2."].exists)
     }
 
+    func testReturnInThePreviewEditsTheItemInTheInspector() throws {
+        itemText("Test Item").click()
+        app.typeKey(" ", modifierFlags: [])
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 3))
+
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
+        let closed = NSPredicate(format: "exists == false")
+        expectation(for: closed, evaluatedWith: edit)
+        waitForExpectations(timeout: 3)
+
+        // The cursor is in the inspector's name field.
+        app.typeText(" Renamed\r")
+        let renamed = app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'Renamed' OR label CONTAINS 'Renamed'"))
+        XCTAssertTrue(renamed.firstMatch.waitForExistence(timeout: 3))
+    }
+
+    func testPreviewingASelectionStepsThroughItWithACount() throws {
+        addWithEntryRow(["Second Item"])
+        XCTAssertTrue(itemText("Second Item").waitForExistence(timeout: 3))
+
+        itemText("Test Item").click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(" ", modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["1 of 2"].waitForExistence(timeout: 3))
+
+        app.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["2 of 2"].waitForExistence(timeout: 3))
+        // Stepping the card leaves both items selected.
+        XCTAssertTrue(app.staticTexts["2 Items Selected"].exists)
+    }
+
     func testDoubleClickEditsACellInPlaceAndUndoRestoresIt() throws {
         itemText("Test Item").doubleClick()
         // The editor opens with its text selected, so typing replaces it.

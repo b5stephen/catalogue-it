@@ -578,6 +578,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
             if config.keys.stepPhoto(step) { return true }
             return moveActiveColumn(by: step)
         case 125, 126:
+            if modifiers.isEmpty, config.keys.stepItem(event.keyCode == 126 ? -1 : 1) { return true }
             // ↑↓ move the selection in AppKit; the outline follows from here on.
             if !outlinesActiveCell, activeColumnID != nil {
                 outlinesActiveCell = true
@@ -585,6 +586,7 @@ final class MacTableController: NSObject, NSTableViewDataSource, NSTableViewDele
             }
             return false
         case 36, 76:
+            if modifiers.isEmpty, config.keys.edit() { return true }
             guard modifiers.isEmpty,
                   tableView.selectedRowIndexes.count == 1, let row = tableView.selectedRowIndexes.first else { return false }
             let ids = editableColumnIDs(includingFlags: true)

@@ -23,6 +23,10 @@ struct MacItemInspector: View {
     let onAddPhotos: ([Data]) -> Void
     /// Opens the window's photo picker, which adds to whatever is selected.
     let onChoosePhotos: () -> Void
+    /// Set by the preview's Edit: the single-item inspector puts the cursor in its first field,
+    /// then calls `onFocusTaken`.
+    var focusRequested = false
+    var onFocusTaken: () -> Void = {}
 
     var body: some View {
         content
@@ -38,7 +42,8 @@ struct MacItemInspector: View {
             EmptyView()
         case 1:
             if let item = items.first {
-                MacSingleItemInspector(catalogue: catalogue, item: item, onChoosePhotos: onChoosePhotos)
+                MacSingleItemInspector(catalogue: catalogue, item: item, onChoosePhotos: onChoosePhotos,
+                                       focusRequested: focusRequested, onFocusTaken: onFocusTaken)
                     .id(item.persistentModelID)
             }
         default:
@@ -55,6 +60,8 @@ private struct MacSingleItemInspector: View {
     let catalogue: Catalogue
     let item: CatalogueItem
     let onChoosePhotos: () -> Void
+    let focusRequested: Bool
+    let onFocusTaken: () -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
@@ -133,7 +140,7 @@ private struct MacSingleItemInspector: View {
             .padding(MacInspectorMetrics.contentInset)
         }
         .safeAreaBar(edge: .bottom) {
-            MacInspectorFooter { datesLine }
+            MacInspectorFooter { MacItemDatesLine(item: item) }
         }
         // Providers rather than `dropDestination`, to turn away a photo dragged out of an
         // inspector, which would otherwise come back as a copy.
@@ -165,7 +172,11 @@ private struct MacSingleItemInspector: View {
         } message: {
             Text("It's removed from this item on all your devices. This can't be undone.")
         }
-        .task(id: reloadKey) { reload() }
+        .task(id: reloadKey) {
+            reload()
+            takeFocusRequest()
+        }
+        .onChange(of: focusRequested) { takeFocusRequest() }
         .onChange(of: focus) { old, _ in
             switch old {
             case .field(let id): commit(id)
@@ -177,21 +188,6 @@ private struct MacSingleItemInspector: View {
             if case .field(let id) = focus { commit(id) }
             if focus == .notes { commitNotes() }
         }
-    }
-
-    /// One quiet line: when the item was added, and when it last changed if it has since.
-    private var datesLine: some View {
-        let added = item.createdDate.formatted(date: .abbreviated, time: .omitted)
-        let edited = item.modifiedDate.formatted(.relative(presentation: .named))
-        let full = Date.FormatStyle(date: .abbreviated, time: .shortened)
-        return Group {
-            if item.modifiedDate.timeIntervalSince(item.createdDate) < 60 {
-                Text("Added \(added)")
-            } else {
-                Text("Added \(added) · edited \(edited)")
-            }
-        }
-        .help("Added \(item.createdDate.formatted(full)), last edited \(item.modifiedDate.formatted(full))")
     }
 
     // MARK: Header
@@ -422,6 +418,14 @@ private struct MacSingleItemInspector: View {
     }
 
     /// The field being typed in keeps its text; only its baseline moves.
+    /// Waits for the drafts, which the fields need before they can take focus.
+    private func takeFocusRequest() {
+        guard focusRequested, !drafts.isEmpty else { return }
+        onFocusTaken()
+        let first = titleField ?? rowFields.first { $0 != catalogue.statusField }
+        focus = first.map { .field($0.fieldID) } ?? .notes
+    }
+
     private func reload() {
         for definition in definitions {
             let fresh = FieldValueDraft(item: item, definition: definition)
@@ -669,6 +673,27 @@ private struct MacInspectorPanel: ViewModifier {
                     .background { Color.clear.glassEffect(.regular, in: shape) }
             }
             .padding(Self.inset)
+    }
+}
+
+// MARK: - Dates Line
+
+/// One quiet line: when the item was added, and when it last changed if it has since.
+struct MacItemDatesLine: View {
+    let item: CatalogueItem
+
+    var body: some View {
+        let added = item.createdDate.formatted(date: .abbreviated, time: .omitted)
+        let edited = item.modifiedDate.formatted(.relative(presentation: .named))
+        let full = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        Group {
+            if item.modifiedDate.timeIntervalSince(item.createdDate) < 60 {
+                Text("Added \(added)")
+            } else {
+                Text("Added \(added) · edited \(edited)")
+            }
+        }
+        .help("Added \(item.createdDate.formatted(full)), last edited \(item.modifiedDate.formatted(full))")
     }
 }
 #endif

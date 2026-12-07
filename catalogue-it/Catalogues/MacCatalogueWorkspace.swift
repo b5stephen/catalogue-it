@@ -46,6 +46,12 @@ struct MacCatalogueWorkspace: View {
     @State private var pendingDeletion: Set<PersistentIdentifier> = []
     @State private var isPreviewing = false
     @State private var photoIndex = 0
+    /// Space with several items selected previews them one at a time, in list order; empty
+    /// when the card follows the selection.
+    @State private var previewedSelection: [PersistentIdentifier] = []
+    @State private var previewIndex = 0
+    /// The card's Edit, waiting for the inspector to put the cursor in its first field.
+    @State private var inspectorFocusRequested = false
     /// ⌘A in the table picks the loaded rows; past them, a bulk edit takes every matching item.
     @State private var selectsAllMatching = false
     @State private var setFieldRequest: MacSetFieldRequest?
@@ -82,9 +88,13 @@ struct MacCatalogueWorkspace: View {
         return loaded
     }
 
-    /// The card follows the selection, as Quick Look follows Finder's.
+    /// The card follows the selection, as Quick Look follows Finder's, except while it steps
+    /// through a previewed selection.
     private var previewItem: CatalogueItem? {
-        isPreviewing ? selectedItems.first : nil
+        guard isPreviewing else { return nil }
+        guard previewedSelection.indices.contains(previewIndex) else { return selectedItems.first }
+        let id = previewedSelection[previewIndex]
+        return pagination.items.first { $0.persistentModelID == id } ?? modelContext.registeredModel(for: id)
     }
 
     /// The filter bar, the items and the status bar: everything left of the inspector.
@@ -142,7 +152,9 @@ struct MacCatalogueWorkspace: View {
                     bulkActions: bulkEditActions(for: selection),
                     onAppendNotes: { appendNotes($0, to: selection) },
                     onAddPhotos: { addPhotos($0, to: selection) },
-                    onChoosePhotos: { showingPhotoImporter = true }
+                    onChoosePhotos: { showingPhotoImporter = true },
+                    focusRequested: inspectorFocusRequested,
+                    onFocusTaken: { inspectorFocusRequested = false }
                 )
                 .frame(width: Self.inspectorWidth)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -155,6 +167,8 @@ struct MacCatalogueWorkspace: View {
         .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search"))
         .toolbar { toolbarContent }
         .onChange(of: previewItem?.persistentModelID, initial: true) { syncQuickLook() }
+        // The card's key hints differ between the table and the grids.
+        .onChange(of: catalogue.macViewMode) { syncQuickLook() }
         .onDisappear { if previewItem != nil { quickLookHost?.card = nil } }
         .onDeleteCommand { requestDelete(selection) }
         .task {
@@ -252,6 +266,7 @@ struct MacCatalogueWorkspace: View {
                 withAnimation(.snappy(duration: 0.15)) { isDropTargeted = targeted }
             }
             .overlay { dropGlow }
+            .environment(\.macPreviewKeys, MacPreviewKeyActions(stepItem: stepPreviewedItem, edit: editPreviewedItem))
             // The table takes these itself (`tableKeys`); here they would also reach a cell's
             // AppKit editor's keys first.
             .onKeyPress(.space) {
@@ -290,6 +305,8 @@ struct MacCatalogueWorkspace: View {
             .onChange(of: selection) {
                 photoIndex = 0
                 if selection.isEmpty { isPreviewing = false }
+                // Picking something else stops stepping through the old selection.
+                if !previewedSelection.isEmpty, Set(previewedSelection) != selection { previewedSelection = [] }
                 let all = selection.count > 1 && selection.count == pagination.items.count
                     && pagination.totalCount > selection.count
                 if selectsAllMatching != all { selectsAllMatching = all }
@@ -364,11 +381,16 @@ struct MacCatalogueWorkspace: View {
             catalogue: catalogue,
             item: item,
             photoIndex: $photoIndex,
-            placement: .floating(
+            placement: .floating(MacFloatingPreview(
                 offset: offset,
-                onClose: { togglePreview() },
+                position: previewedSelection.count > 1
+                    ? String(localized: "\(previewIndex + 1) of \(previewedSelection.count)") : nil,
+                itemKeys: isTableMode ? "↑↓" : "←→↑↓",
+                photoKeys: isTableMode ? "←→" : "⌥←→",
+                onClose: closePreview,
+                onEdit: { _ = editPreviewedItem() },
                 onPopOut: { openInWindows([item.persistentModelID]) }
-            )
+            ))
         )
         .frame(width: 520)
         .frame(maxHeight: 680)
@@ -380,7 +402,42 @@ struct MacCatalogueWorkspace: View {
     }
 
     private func togglePreview() {
-        withAnimation(.snappy(duration: 0.2)) { isPreviewing.toggle() }
+        if isPreviewing { closePreview() } else { openPreview() }
+    }
+
+    private func openPreview() {
+        guard !selection.isEmpty else { return }
+        let ordered = pagination.items.map(\.persistentModelID).filter(selection.contains)
+        previewedSelection = ordered.count > 1 ? ordered : []
+        previewIndex = 0
+        photoIndex = 0
+        withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+    }
+
+    private func closePreview() {
+        withAnimation(.snappy(duration: 0.2)) { isPreviewing = false }
+        previewedSelection = []
+    }
+
+    /// Stops at the ends, as Quick Look does in Finder.
+    private func stepPreviewedItem(_ step: Int) -> Bool {
+        guard isPreviewing, previewedSelection.count > 1 else { return false }
+        let next = min(max(previewIndex + step, 0), previewedSelection.count - 1)
+        if next != previewIndex {
+            previewIndex = next
+            photoIndex = 0
+        }
+        return true
+    }
+
+    /// Closes the card and puts the cursor in the inspector, on the item the card was showing.
+    private func editPreviewedItem() -> Bool {
+        guard let item = previewItem else { return false }
+        closePreview()
+        selection = [item.persistentModelID]
+        showingInspector = true
+        inspectorFocusRequested = true
+        return true
     }
 
     private func stepPhoto(_ step: Int) {
@@ -395,6 +452,7 @@ struct MacCatalogueWorkspace: View {
             openWindow(id: MacWindowID.item, value: id)
         }
         isPreviewing = false
+        previewedSelection = []
     }
 
     /// A pop-out window sent its item back here.
@@ -403,8 +461,16 @@ struct MacCatalogueWorkspace: View {
               let item = modelContext.registeredModel(for: id) as CatalogueItem?,
               item.catalogue == catalogue else { return }
         MacPreviewRequests.shared.pending = nil
+        let edits = MacPreviewRequests.shared.editsPending
+        MacPreviewRequests.shared.editsPending = false
         selection = [id]
-        withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+        previewedSelection = []
+        if edits {
+            showingInspector = true
+            inspectorFocusRequested = true
+        } else {
+            withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+        }
     }
 
     private var workspaceActions: MacWorkspaceActions {
@@ -477,6 +543,8 @@ struct MacCatalogueWorkspace: View {
                 stepPhoto(step)
                 return true
             },
+            stepItem: stepPreviewedItem,
+            edit: editPreviewedItem,
             copy: copySelectionText,
             paste: { paste([]) },
             activeColumnChanged: { activeColumnID = $0 }
@@ -488,7 +556,7 @@ struct MacCatalogueWorkspace: View {
             open: openInWindows,
             preview: { ids in
                 selection = ids
-                withAnimation(.snappy(duration: 0.2)) { isPreviewing = true }
+                openPreview()
             },
             share: share,
             duplicate: duplicate,

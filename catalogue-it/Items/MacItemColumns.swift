@@ -20,6 +20,8 @@ struct MacItemColumn: Identifiable, Hashable {
     let kind: Kind
 
     nonisolated static let dateAddedID = "__dateAdded"
+    /// What `macDisplayValue(for:)` shows for an empty value.
+    nonisolated static let emptyValue = "—"
 
     var title: String {
         switch kind {
@@ -226,11 +228,20 @@ extension Catalogue {
         visibleMacColumns.first { $0.field?.isSummaryField == true }
     }
 
-    /// The rest of a card's or preview's lines, in column order.
+    /// The rest of a card's lines, in column order.
     var macDetailColumns: [MacItemColumn] {
+        detailColumns(from: visibleMacColumns)
+    }
+
+    /// The preview's lines include columns hidden in the table: hiding one only saves table width.
+    var macPreviewColumns: [MacItemColumn] {
+        detailColumns(from: macColumns)
+    }
+
+    private func detailColumns(from columns: [MacItemColumn]) -> [MacItemColumn] {
         let titleID = macTitleColumn?.id
         let statusID = statusField?.fieldID.uuidString
-        return visibleMacColumns.filter { column in
+        return columns.filter { column in
             guard column.id != titleID, column.id != statusID else { return false }
             return column.field?.showsIconBadge != true
         }
@@ -252,7 +263,7 @@ extension CatalogueItem {
         case .field(let definition): text = displayValue(for: definition)
         case .dateAdded: text = createdDate.formatted(.dateTime.day().month(.abbreviated).year())
         }
-        return text.isEmpty ? "—" : text
+        return text.isEmpty ? MacItemColumn.emptyValue : text
     }
 }
 

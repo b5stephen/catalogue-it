@@ -23,6 +23,7 @@ struct MacItemGrid<Cell: View>: View {
     @ViewBuilder let cell: (MacItemRow, Bool) -> Cell
 
     @Environment(\.macRecentlyAdded) private var recentlyAdded
+    @Environment(\.macPreviewKeys) private var previewKeys
     @FocusState private var isFocused: Bool
     @State private var columnCount = 1
     /// Where ⇧-click and the arrow keys start from.
@@ -75,6 +76,8 @@ struct MacItemGrid<Cell: View>: View {
             .onAppear { isFocused = true }
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
                 guard !press.modifiers.contains(.option) else { return .ignored }
+                let isBackward = press.key == .upArrow || press.key == .leftArrow
+                if previewKeys?.stepItem(isBackward ? -1 : 1) == true { return .handled }
                 let step: Int
                 switch press.key {
                 case .upArrow: step = -columnCount
@@ -87,6 +90,7 @@ struct MacItemGrid<Cell: View>: View {
                 return .handled
             }
             .onKeyPress(.return) {
+                if previewKeys?.edit() == true { return .handled }
                 guard !selection.isEmpty else { return .ignored }
                 onOpen(selection)
                 return .handled
@@ -268,7 +272,7 @@ private struct MacItemCard: View {
         } else {
             let value = item.macDisplayValue(for: column)
             Text(value)
-                .foregroundStyle(value == "—" ? .tertiary : .primary)
+                .foregroundStyle(value == MacItemColumn.emptyValue ? .tertiary : .primary)
                 .lineLimit(1)
                 .monospacedDigit()
         }

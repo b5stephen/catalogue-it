@@ -8,6 +8,12 @@
 import SwiftUI
 import SwiftData
 
+/// The item form's keyboard fields, in the order Next and the arrow keys move through them.
+enum ItemFormFocus: Hashable {
+    case field(UUID)
+    case notes
+}
+
 // MARK: - Add Edit Item View
 
 struct AddEditItemView: View {
@@ -22,7 +28,6 @@ struct AddEditItemView: View {
 
     // MARK: - Form State
 
-    @State private var sortedDefs: [FieldDefinition] = []
     @State private var fieldDrafts: [FieldValueDraft] = []
     @State private var photoDrafts: [PhotoDraft] = []
     @State private var notes: String = ""
@@ -38,13 +43,36 @@ struct AddEditItemView: View {
     @State private var loadedNotes: String = ""
     /// Set only when editing — see `EditBaseline`.
     @State private var baseline: EditBaseline?
-    @FocusState private var isNotesFocused: Bool
+    @FocusState private var focus: ItemFormFocus?
+    /// The form's bottom safe-area inset, which rises with the keyboard.
+    @State private var bottomInset: CGFloat = 0
+    /// Where, in global space, the form's safe area ends and the keyboard toolbar begins.
+    @State private var safeAreaBottom: CGFloat = 0
+    @State private var keyboardBarTop: CGFloat?
 
     private let notesFieldID = "notesField"
+
+    /// Extra inset that lifts the form's visible area above the keyboard toolbar. Keyboard
+    /// avoidance counts the toolbar on some OS versions and not others (iOS 27 leaves it out once
+    /// the keyboard settles), so this is measured rather than fixed.
+    private var keyboardBarClearance: CGFloat {
+        guard focus != nil, let keyboardBarTop else { return 0 }
+        return max(0, safeAreaBottom - keyboardBarTop) + 12
+    }
 
     // MARK: - Computed
 
     private var isEditing: Bool { existingItem != nil }
+
+    private var isNotesFocused: Bool { focus == .notes }
+
+    /// Dates, toggles and option lists don't raise the keyboard, so Next and the arrows skip them.
+    private var keyboardChain: [ItemFormFocus] {
+        fieldDrafts
+            .filter { $0.fieldType == .text || $0.fieldType == .number }
+            .map { .field($0.id) }
+            + [.notes]
+    }
 
     /// A duplicate's pre-filled values and a new item's default status don't count until touched.
     private var hasChanges: Bool {
@@ -90,17 +118,18 @@ struct AddEditItemView: View {
                         .acceptsPhotoDrops(into: $photoDrafts)
 
                     Section("Details") {
-                        ForEach(fieldDrafts.indices, id: \.self) { index in
-                            FieldInputView(label: sortedDefs[index].name, draft: $fieldDrafts[index])
+                        ForEach($fieldDrafts) { $draft in
+                            FieldInputView(label: draft.fieldDefinition.name, draft: $draft, focus: $focus)
                         }
                     }
+                    .submitLabel(.next)
+                    .onSubmit { moveFocus(by: 1, proxy: proxy) }
                     .acceptsPhotoDrops(into: $photoDrafts)
 
                     Section("Notes") {
                         TextField("Optional notes", text: $notes, axis: .vertical)
                             .lineLimit(4...8)
-                            .focused($isNotesFocused)
-                            .id(notesFieldID)
+                            .focused($focus, equals: .notes)
                             // Form keyboard avoidance only reveals the line that had focus, so lines added by typing
                             // or pasting would sit under the keyboard. Re-anchor on every height change.
                             .onGeometryChange(for: CGFloat.self) { geometry in
@@ -109,13 +138,46 @@ struct AddEditItemView: View {
                                 guard isNotesFocused else { return }
                                 revealNotesField(proxy, after: .milliseconds(50))
                             }
+                            // Outermost, so it names the Form row; inside other modifiers scrollTo can't find it.
+                            .id(notesFieldID)
                     }
                     .acceptsPhotoDrops(into: $photoDrafts)
                 }
+#if os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Color.clear.frame(height: keyboardBarClearance)
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Button("Previous Field", systemImage: "chevron.up") { moveFocus(by: -1, proxy: proxy) }
+                            .disabled(focus == keyboardChain.first)
+                        Button("Next Field", systemImage: "chevron.down") { moveFocus(by: 1, proxy: proxy) }
+                            .disabled(focus == keyboardChain.last)
+                        Spacer()
+                        Button("Done") { focus = nil }
+                            .onGeometryChange(for: CGFloat.self) { geometry in
+                                geometry.frame(in: .global).minY
+                            } action: { keyboardBarTop = $0 }
+                    }
+                }
+#endif
+                // Reveal Notes while the keyboard is still moving, so the scroll blends with it instead
+                // of following as a second jump. Re-aim on every change: on iOS 27 the inset
+                // overshoots and settles back, which would otherwise leave Notes under the toolbar.
+                .onGeometryChange(for: [CGFloat].self) { geometry in
+                    [geometry.safeAreaInsets.bottom, geometry.frame(in: .global).maxY - geometry.safeAreaInsets.bottom]
+                } action: { values in
+                    bottomInset = values[0]
+                    safeAreaBottom = values[1]
+                    if isNotesFocused { revealNotesField(proxy) }
+                }
+                .onChange(of: keyboardBarClearance) {
+                    if isNotesFocused { revealNotesField(proxy) }
+                }
                 .onChange(of: isNotesFocused) { _, focused in
-                    // Wait for the keyboard to finish rising, so the scroll targets the space above it.
-                    guard focused else { return }
-                    revealNotesField(proxy, after: .milliseconds(350))
+                    // Only once the keyboard is up: scrolling ahead of it would be a second movement.
+                    guard focused, bottomInset > 200 else { return }
+                    revealNotesField(proxy)
                 }
             }
             .navigationTitle(isEditing ? "Edit Item" : "New Item")
@@ -177,13 +239,30 @@ struct AddEditItemView: View {
 
     // MARK: - Helpers
 
-    private func revealNotesField(_ proxy: ScrollViewProxy, after delay: Duration) {
+    private func revealNotesField(_ proxy: ScrollViewProxy, after delay: Duration = .zero) {
         Task { @MainActor in
-            try? await Task.sleep(for: delay)
+            if delay > .zero { try? await Task.sleep(for: delay) }
             guard isNotesFocused else { return }
             withAnimation {
                 proxy.scrollTo(notesFieldID, anchor: .bottom)
             }
+        }
+    }
+
+    private func moveFocus(by offset: Int, proxy: ScrollViewProxy) {
+        guard let current = focus,
+              let index = keyboardChain.firstIndex(of: current),
+              keyboardChain.indices.contains(index + offset)
+        else { return }
+        let target = keyboardChain[index + offset]
+        // The Form builds rows lazily, and a row that isn't built yet can't take focus.
+        switch target {
+        case .field(let id): proxy.scrollTo(id)
+        case .notes: proxy.scrollTo(notesFieldID)
+        }
+        Task { @MainActor in
+            await Task.yield()
+            focus = target
         }
     }
 
@@ -201,7 +280,7 @@ struct AddEditItemView: View {
     // MARK: - Load
 
     private func loadItemData() {
-        sortedDefs = catalogue.sortedFieldDefinitions
+        let sortedDefs = catalogue.sortedFieldDefinitions
 
         if let item = existingItem {
             fieldDrafts = sortedDefs.map { FieldValueDraft(item: item, definition: $0) }

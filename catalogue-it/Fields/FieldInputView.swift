@@ -13,6 +13,7 @@ import SwiftData
 struct FieldInputView: View {
     let label: String
     @Binding var draft: FieldValueDraft
+    var focus: FocusState<ItemFormFocus?>.Binding? = nil
 
     var body: some View {
         FieldControl(
@@ -26,7 +27,9 @@ struct FieldInputView: View {
             textValue: $draft.textValue,
             numberValue: $draft.numberValue,
             dateValue: $draft.dateValue,
-            boolValue: $draft.boolValue
+            boolValue: $draft.boolValue,
+            focus: focus,
+            focusValue: .field(draft.id)
         )
     }
 }

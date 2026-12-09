@@ -24,6 +24,10 @@ struct FieldControl: View {
     @Binding var dateValue: Date?
     @Binding var boolValue: Bool
 
+    /// Set by the item form, which chains its keyboard fields for Next and the arrow keys.
+    var focus: FocusState<ItemFormFocus?>.Binding? = nil
+    var focusValue: ItemFormFocus? = nil
+
     var body: some View {
         switch fieldType {
         case .text:       textInput
@@ -38,6 +42,7 @@ struct FieldControl: View {
 
     private var textInput: some View {
         TextField(label, text: $textValue)
+            .itemFormFocus(focus, equals: focusValue)
 #if os(iOS)
             .textInputAutocapitalization(.sentences)
 #endif
@@ -54,6 +59,7 @@ struct FieldControl: View {
                 value: $numberValue,
                 format: .number.grouping(numberOptions.usesGroupingSeparator ? .automatic : .never)
             )
+                .itemFormFocus(focus, equals: focusValue)
 #if os(iOS)
                 .keyboardType(numberOptions.precision == 0 ? .numberPad : .decimalPad)
 #endif
@@ -106,5 +112,16 @@ struct FieldControl: View {
             }
         }
         .pickerStyle(.menu)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func itemFormFocus(_ binding: FocusState<ItemFormFocus?>.Binding?, equals value: ItemFormFocus?) -> some View {
+        if let binding, let value {
+            focused(binding, equals: value)
+        } else {
+            self
+        }
     }
 }

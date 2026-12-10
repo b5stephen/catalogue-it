@@ -56,9 +56,13 @@ final class MacKeyboardFlowTests: XCTestCase {
         addWithEntryRow(["Second Item"])
         XCTAssertTrue(itemText("Second Item").waitForExistence(timeout: 3))
 
+        // While the entry row still has a focused field, ⌘Z goes to that field's typing undo.
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["Add"])
+        waitForExpectations(timeout: 3)
+
         app.typeKey("z", modifierFlags: .command)
 
-        let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: itemText("Second Item"))
         waitForExpectations(timeout: 3)
         XCTAssertTrue(itemText("Test Item").exists)

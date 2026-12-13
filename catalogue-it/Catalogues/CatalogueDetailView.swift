@@ -228,7 +228,7 @@ struct CatalogueDetailView: View {
                 Button("Statistics", systemImage: "chart.bar") { showingStats = true }
                 CatalogueEditButton(showingEditCatalogue: $showingEditCatalogue)
                 if hasRecentlyDeletedItems {
-                    Button("Recently Deleted", systemImage: "trash.circle") { showingRecentlyDeleted = true }
+                    Button("Recently Deleted", systemImage: "trash") { showingRecentlyDeleted = true }
                 }
             }
         }
@@ -450,7 +450,7 @@ struct CatalogueDetailView: View {
                         Button {
                             showingRecentlyDeleted = true
                         } label: {
-                            Label("Recently Deleted", systemImage: "trash.circle")
+                            Label("Recently Deleted", systemImage: "trash")
                         }
                     }
                 }

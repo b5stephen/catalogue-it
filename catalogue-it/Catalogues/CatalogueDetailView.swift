@@ -225,6 +225,7 @@ struct CatalogueDetailView: View {
                 }
             }
             Section {
+                Button("Statistics", systemImage: "chart.bar") { showingStats = true }
                 CatalogueEditButton(showingEditCatalogue: $showingEditCatalogue)
                 if hasRecentlyDeletedItems {
                     Button("Recently Deleted", systemImage: "trash.circle") { showingRecentlyDeleted = true }

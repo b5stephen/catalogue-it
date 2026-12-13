@@ -265,8 +265,12 @@ enum ItemSaveService {
                     photo.caption = caption
                     changed = true
                 }
-                // Only fires if an editor replaced the bytes; avoids re-uploading an untouched asset.
-                if photo.imageData != draft.imageData {
+                // Only if the sheet itself replaced the bytes: compared against what it loaded, so a
+                // caption edit can't put back bytes rewritten meanwhile (by Optimise or another
+                // device). Also avoids re-uploading an untouched asset.
+                let loadedBytes = draft.existingPhotoID.flatMap { baselineByID?[$0] }?.imageData
+                let bytesEdited = loadedBytes.map { $0 != draft.imageData } ?? true
+                if bytesEdited, photo.imageData != draft.imageData {
                     photo.imageData = draft.imageData
                     photo.thumbnailData = draft.imageData.makeThumbnail()
                     changed = true

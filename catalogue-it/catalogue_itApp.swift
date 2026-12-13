@@ -35,6 +35,7 @@ struct catalogue_itApp: App {
         ThumbnailLoader.container = sharedModelContainer
         IntentStore.container = sharedModelContainer
         BackgroundDeletionActor.container = sharedModelContainer
+        PhotoOptimiser.container = sharedModelContainer
         SyncDiagnostics.load()
         RemoteChangeObserver.start(container: sharedModelContainer)
         // Xcode Cloud builds the Mac UI-test app without the iCloud entitlement (see

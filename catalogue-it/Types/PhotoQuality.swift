@@ -16,6 +16,11 @@ nonisolated enum PhotoQuality: String, Codable, CaseIterable, Identifiable, Send
 
     var id: Self { self }
 
+    /// Keeps fewer pixels than `other`.
+    func isLower(than other: PhotoQuality) -> Bool {
+        Self.allCases.firstIndex(of: self)! < Self.allCases.firstIndex(of: other)!
+    }
+
     /// The longest side photos are reduced to; `nil` keeps full resolution.
     var maxPixelSize: Int? {
         switch self {

@@ -407,6 +407,26 @@ struct ItemSaveServiceTests {
         #expect(item.modifiedDate == stamp)
     }
 
+    @Test func captionEditKeepsBytesRewrittenWhileTheSheetWasOpen() throws {
+        let f = try makeFixture()
+        let original = try makePNGData(width: 64, height: 64, red: 0.1)
+        let item = try create(in: f, photoDrafts: [PhotoDraft(imageData: original, priority: 0)])
+        let opened = baseline(for: item, in: f)
+
+        // Optimise, or another device, replaces the bytes while the sheet is open.
+        let rewritten = try makePNGData(width: 32, height: 32, red: 0.1)
+        try #require(item.photos.first).imageData = rewritten
+
+        var drafts = opened.photoDrafts
+        drafts[0].caption = "Box art"
+        let outcome = try update(item, in: f, fieldDrafts: opened.fieldDrafts, photoDrafts: drafts, baseline: opened)
+
+        let photo = try #require(item.photos.first)
+        #expect(photo.caption == "Box art")
+        #expect(photo.imageData == rewritten, "the sheet's stale copy must not overwrite newer bytes")
+        #expect(outcome.photosChanged)
+    }
+
     @Test func removingAPhotoDeletesOnlyThatRecord() throws {
         let f = try makeFixture()
         let keep = try makePNGData(red: 0.1)

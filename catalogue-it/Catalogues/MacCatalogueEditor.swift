@@ -22,6 +22,9 @@ struct MacCatalogueEditor: View {
     @State private var confirmingDiscard = false
     /// Per field, so an option typed on one page doesn't follow to the next.
     @State private var newOptionText = ""
+    /// Set after saving a lower quality, while the offer to optimise existing photos shows.
+    @State private var optimisationOffer: (count: Int, savedBytes: Int64)?
+    @State private var offeringOptimisation = false
 
     enum Page: Hashable {
         case general
@@ -61,7 +64,23 @@ struct MacCatalogueEditor: View {
         }
         .tint(tint)
         .onAppear { model.load(in: modelContext) }
+        .task { await model.loadPhotoScan() }
         .onChange(of: page) { newOptionText = "" }
+        .optimisePhotosConfirmation(
+            isPresented: $offeringOptimisation,
+            count: optimisationOffer?.count ?? 0,
+            savedBytes: optimisationOffer?.savedBytes ?? 0,
+            quality: model.layoutOptions.photoQuality,
+            perform: {
+                model.startOptimising()
+                onClose()
+            },
+            onDecline: onClose
+        )
+        // Dismissed some other way (Escape, a click outside): the catalogue is already saved.
+        .onChange(of: offeringOptimisation) { _, showing in
+            if !showing, optimisationOffer != nil { onClose() }
+        }
         .sheet(isPresented: $showingIconPicker) {
             IconPickerView(selectedIcon: $model.icon, tint: model.color)
                 .frame(minWidth: 480, minHeight: 560)
@@ -238,7 +257,10 @@ struct MacCatalogueEditor: View {
             ItemLayoutSettingsView(layoutOptions: $model.layoutOptions)
                 .formStyle(.grouped)
         case .photoQuality:
-            PhotoQualitySettingsView(quality: $model.layoutOptions.photoQuality)
+            PhotoQualitySettingsView(
+                quality: $model.layoutOptions.photoQuality,
+                existingPhotos: model.photoScan,
+                savedQuality: model.savedPhotoQuality)
                 .formStyle(.grouped)
         }
     }
@@ -273,8 +295,14 @@ struct MacCatalogueEditor: View {
     private func save() {
         guard model.canSave else { return }
         Task {
+            let offer = model.optimisationOffer
             await model.save(in: modelContext)
-            onClose()
+            if let offer {
+                optimisationOffer = offer
+                offeringOptimisation = true
+            } else {
+                onClose()
+            }
         }
     }
 }

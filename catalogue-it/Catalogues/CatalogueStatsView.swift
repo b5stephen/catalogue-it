@@ -55,6 +55,8 @@ struct CatalogueStatsView: View {
                     LabeledContent("Photos", value: totalPhotos.formatted())
                 }
 
+                CatalogueStorageSection(catalogue: catalogue)
+
                 if !sortedFields.isEmpty {
                     Section("Field Completion") {
                         ForEach(sortedFields) { field in

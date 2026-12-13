@@ -11,6 +11,10 @@ import SwiftUI
 /// storage rather than pixels and codecs.
 struct PhotoQualitySettingsView: View {
     @Binding var quality: PhotoQuality
+    /// The catalogue's existing photos, when editing one that has any.
+    var existingPhotos: PhotoStorageScan?
+    /// The level saved on the catalogue, to tell whether the pick lowers it.
+    var savedQuality: PhotoQuality?
 
     /// The size of catalogue the app is built for, used to put a level's cost in iCloud terms.
     private static let samplePhotoCount = 2000
@@ -24,7 +28,11 @@ struct PhotoQualitySettingsView: View {
                     }
                 }
             } footer: {
-                Text("Applies to photos added from now on. Photos already in the catalogue keep their size.")
+                Text("Applies to photos added from now on. Photos already in the catalogue keep their size unless you optimise them.")
+            }
+
+            if let existingPhotos, existingPhotos.count > 0 {
+                existingPhotosSection(existingPhotos)
             }
 
             Section {
@@ -49,6 +57,18 @@ struct PhotoQualitySettingsView: View {
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+    }
+
+    private func existingPhotosSection(_ scan: PhotoStorageScan) -> some View {
+        Section {
+            LabeledContent("Photos", value: "\(scan.count.formatted()) · \(scan.totalBytes.formatted(.byteCount(style: .file)))")
+        } header: {
+            Text("In This Catalogue")
+        } footer: {
+            if let savedQuality, quality.isLower(than: savedQuality), let offer = scan.offer(for: quality) {
+                Text("After saving, you can optimise them to \(quality.title) and save about \(offer.savedBytes.formatted(.byteCount(style: .file))).")
+            }
+        }
     }
 }
 

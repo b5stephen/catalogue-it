@@ -57,6 +57,36 @@ final class CatalogueEditorModel {
 
     var isEditing: Bool { catalogue != nil }
 
+    /// The catalogue's existing photos, scanned in the background when editing.
+    private(set) var photoScan: PhotoStorageScan?
+
+    func loadPhotoScan() async {
+        guard let catalogue else { return }
+        photoScan = await PhotoOptimiser.shared.scan(catalogueID: catalogue.persistentModelID)
+    }
+
+    /// The quality the catalogue was opened with; `nil` for a new catalogue.
+    var savedPhotoQuality: PhotoQuality? {
+        isEditing ? baseline?.layoutOptions.photoQuality : nil
+    }
+
+    /// When the edit lowers the photo quality, what optimising the existing photos would save.
+    var optimisationOffer: (count: Int, savedBytes: Int64)? {
+        guard let saved = savedPhotoQuality,
+              layoutOptions.photoQuality.isLower(than: saved)
+        else { return nil }
+        return photoScan?.offer(for: layoutOptions.photoQuality)
+    }
+
+    /// Starts optimising the saved catalogue's photos at its saved quality.
+    func startOptimising() {
+        guard let catalogue else { return }
+        PhotoOptimiser.shared.start(
+            catalogueID: catalogue.persistentModelID,
+            quality: catalogue.layoutOptions.photoQuality,
+            photoCount: photoScan?.count ?? 0)
+    }
+
     var hasChanges: Bool {
         guard let baseline else { return false }
         return name != baseline.name

@@ -19,6 +19,9 @@ struct AddEditCatalogueView: View {
     @State private var showingAddField = false
     @State private var showingPreview = false
     @State private var isReorderingFields = false
+    /// Set after saving a lower quality, while the offer to optimise existing photos shows.
+    @State private var optimisationOffer: (count: Int, savedBytes: Int64)?
+    @State private var offeringOptimisation = false
 
     init(catalogue: Catalogue? = nil, nextPriority: Int = 0, existingColorHexes: [String] = []) {
         _model = State(initialValue: CatalogueEditorModel(
@@ -87,7 +90,10 @@ struct AddEditCatalogueView: View {
 
                 Section {
                     NavigationLink {
-                        PhotoQualitySettingsView(quality: $model.layoutOptions.photoQuality)
+                        PhotoQualitySettingsView(
+                            quality: $model.layoutOptions.photoQuality,
+                            existingPhotos: model.photoScan,
+                            savedQuality: model.savedPhotoQuality)
                     } label: {
                         SettingsSummaryLabel(
                             title: "Photo Quality",
@@ -118,8 +124,14 @@ struct AddEditCatalogueView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isEditing ? "Save" : "Create", systemImage: "checkmark") {
                         Task {
+                            let offer = model.optimisationOffer
                             await model.save(in: modelContext)
-                            dismiss()
+                            if let offer {
+                                optimisationOffer = offer
+                                offeringOptimisation = true
+                            } else {
+                                dismiss()
+                            }
                         }
                     }
                     .disabled(!model.canSave)
@@ -162,6 +174,22 @@ struct AddEditCatalogueView: View {
             }
             .onAppear {
                 model.load(in: modelContext)
+            }
+            .task { await model.loadPhotoScan() }
+            .optimisePhotosConfirmation(
+                isPresented: $offeringOptimisation,
+                count: optimisationOffer?.count ?? 0,
+                savedBytes: optimisationOffer?.savedBytes ?? 0,
+                quality: model.layoutOptions.photoQuality,
+                perform: {
+                    model.startOptimising()
+                    dismiss()
+                },
+                onDecline: { dismiss() }
+            )
+            // Dismissed some other way (a tap outside the popover on iPad): already saved.
+            .onChange(of: offeringOptimisation) { _, showing in
+                if !showing, optimisationOffer != nil { dismiss() }
             }
             // A swipe-down or tap outside would silently drop edits.
             .interactiveDismissDisabled(model.hasChanges)

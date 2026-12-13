@@ -76,7 +76,7 @@ struct ItemListSettingsSection: View {
 
 // MARK: - Summary Label
 
-private struct SettingsSummaryLabel: View {
+struct SettingsSummaryLabel: View {
     let title: LocalizedStringKey
     let value: String
     let systemImage: String

@@ -11,7 +11,7 @@ import ImageIO
 
 // MARK: - Image Helpers Tests
 
-/// Tests thumbnail generation and JPEG compression against programmatically
+/// Tests thumbnail generation against programmatically
 /// generated PNG data, so no bundled fixtures are needed.
 @MainActor
 struct ImageHelpersTests {
@@ -89,20 +89,6 @@ struct ImageHelpersTests {
     @Test("makeThumbnail returns nil for invalid data")
     func dataMakeThumbnailFromGarbageIsNil() {
         #expect(Data("not an image".utf8).makeThumbnail() == nil)
-    }
-
-    // MARK: - Data.compressedAsJPEG
-
-    @Test("compressedAsJPEG converts PNG data to JPEG")
-    func compressedAsJPEG() throws {
-        let source = try makePNGData(width: 200, height: 200)
-        let jpeg = try #require(source.compressedAsJPEG(quality: 0.8))
-        #expect(jpeg.prefix(2) == Data([0xFF, 0xD8]))
-    }
-
-    @Test("compressedAsJPEG returns nil for invalid data")
-    func compressedAsJPEGFromGarbageIsNil() {
-        #expect(Data("not an image".utf8).compressedAsJPEG() == nil)
     }
 
     // MARK: - Data.asImage

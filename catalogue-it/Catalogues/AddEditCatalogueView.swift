@@ -84,6 +84,23 @@ struct AddEditCatalogueView: View {
                     layoutOptions: $model.layoutOptions,
                     colorHex: model.color.toHex()
                 )
+
+                Section {
+                    NavigationLink {
+                        PhotoQualitySettingsView(quality: $model.layoutOptions.photoQuality)
+                    } label: {
+                        SettingsSummaryLabel(
+                            title: "Photo Quality",
+                            value: model.layoutOptions.photoQuality.title,
+                            systemImage: "photo.fill",
+                            tint: .teal
+                        )
+                    }
+                } header: {
+                    Text("Photos")
+                } footer: {
+                    Text("How much detail photos keep, and how much iCloud storage they use.")
+                }
             }
 #if os(iOS)
             .environment(\.editMode, .constant(isReorderingFields ? .active : .inactive))

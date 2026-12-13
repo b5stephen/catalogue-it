@@ -168,12 +168,12 @@ enum ItemCreationService {
         context: ModelContext,
         undoManager: UndoManager?,
         now: Date = .now
-    ) throws -> [CatalogueItem] {
+    ) async throws -> [CatalogueItem] {
+        let encoded = await PhotoEncoder.encode(images, quality: catalogue.layoutOptions.photoQuality)
         let outcomes = try context.withUndoRegistrationSuspended {
-            try images.compactMap { data -> ItemSaveService.Outcome? in
+            try encoded.map { photo -> ItemSaveService.Outcome in
                 var photos: [PhotoDraft] = []
-                photos.appendImages([data])
-                guard !photos.isEmpty else { return nil }
+                photos.append(encoded: [photo])
                 return try ItemSaveService.save(
                     existing: nil,
                     in: catalogue,
@@ -221,6 +221,9 @@ enum ItemCreationService {
         context: ModelContext,
         now: Date = .now
     ) async throws -> Bool {
+        // Before reading the item: encoding suspends, and the item may change meanwhile.
+        let encoded = await PhotoEncoder.encode(images, quality: catalogue.layoutOptions.photoQuality)
+        guard !encoded.isEmpty, item.deletedDate == nil else { return false }
         let fields = catalogue.sortedFieldDefinitions.map { FieldValueDraft(item: item, definition: $0) }
         let stored = item.photos
             .sorted { $0.priority < $1.priority }
@@ -230,8 +233,7 @@ enum ItemCreationService {
                            existingPhotoID: photo.persistentModelID)
             }
         var photos = stored
-        photos.appendImages(images)
-        guard photos.count > stored.count else { return false }
+        photos.append(encoded: encoded)
 
         let notes = item.notes ?? ""
         let hadCover = !stored.isEmpty

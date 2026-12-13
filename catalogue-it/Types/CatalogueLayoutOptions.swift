@@ -20,17 +20,22 @@ nonisolated struct CatalogueLayoutOptions: Equatable, Sendable {
     var columnOrder: [String] = []
     /// Mac table columns the user has hidden; the Cards view and preview leave them out too.
     var hiddenColumns: [String] = []
+    /// Applies to photos added from now on. An older build that saves these options drops it,
+    /// which puts the catalogue back to Standard.
+    var photoQuality: PhotoQuality = .standard
 
     init(
         detailLabelLayout: DetailLabelLayout = .beside,
         showPhotosInList: Bool = true,
         columnOrder: [String] = [],
-        hiddenColumns: [String] = []
+        hiddenColumns: [String] = [],
+        photoQuality: PhotoQuality = .standard
     ) {
         self.detailLabelLayout = detailLabelLayout
         self.showPhotosInList = showPhotosInList
         self.columnOrder = columnOrder
         self.hiddenColumns = hiddenColumns
+        self.photoQuality = photoQuality
     }
 }
 
@@ -40,6 +45,7 @@ nonisolated extension CatalogueLayoutOptions: Codable {
         case showPhotosInList
         case columnOrder
         case hiddenColumns
+        case photoQuality
     }
 
     init(from decoder: any Decoder) throws {
@@ -48,6 +54,8 @@ nonisolated extension CatalogueLayoutOptions: Codable {
         showPhotosInList = try container.decodeIfPresent(Bool.self, forKey: .showPhotosInList) ?? true
         columnOrder = try container.decodeIfPresent([String].self, forKey: .columnOrder) ?? []
         hiddenColumns = try container.decodeIfPresent([String].self, forKey: .hiddenColumns) ?? []
+        // `try?`, so a level added by a newer build reads as Standard instead of failing the blob.
+        photoQuality = (try? container.decodeIfPresent(PhotoQuality.self, forKey: .photoQuality)) ?? .standard
     }
 }
 

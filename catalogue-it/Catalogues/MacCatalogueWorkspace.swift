@@ -919,11 +919,14 @@ struct MacCatalogueWorkspace: View {
     }
 
     private func createItems(fromPhotos photos: [Data]) {
-        guard let items = try? ItemCreationService.createItems(
-            fromPhotos: photos, in: catalogue, statusTab: statusTab,
-            context: modelContext, undoManager: undoManager)
-        else { return }
-        select(Set(items.map(\.persistentModelID)))
+        Task {
+            guard let items = try? await ItemCreationService.createItems(
+                fromPhotos: photos, in: catalogue, statusTab: statusTab,
+                context: modelContext, undoManager: undoManager),
+                  !items.isEmpty
+            else { return }
+            select(Set(items.map(\.persistentModelID)))
+        }
     }
 
     private func select(_ ids: Set<PersistentIdentifier>) {

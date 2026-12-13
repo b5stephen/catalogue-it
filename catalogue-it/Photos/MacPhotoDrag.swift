@@ -16,7 +16,8 @@ nonisolated extension UTType {
 
 nonisolated enum MacPhotoDrag {
 
-    /// A JPEG file for Finder and other apps, plus the photo's identifier for this app.
+    /// An image file in the photo's own format for Finder and other apps, plus the photo's
+    /// identifier for this app.
     static func provider(imageData: Data, photoID: PersistentIdentifier, fileName: String) -> NSItemProvider {
         let provider = NSItemProvider()
         if let id = try? JSONEncoder().encode(photoID) {
@@ -28,10 +29,12 @@ nonisolated enum MacPhotoDrag {
         let name = fileName
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
-        provider.registerFileRepresentation(for: .jpeg, visibility: .all, openInPlace: false) { completion in
+        let type = imageData.imageContentType ?? .jpeg
+        let fileExtension = type.preferredFilenameExtension ?? "jpg"
+        provider.registerFileRepresentation(for: type, visibility: .all, openInPlace: false) { completion in
             // A folder of its own, so two photos of one item can share a name.
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            let url = folder.appendingPathComponent(name).appendingPathExtension("jpg")
+            let url = folder.appendingPathComponent(name).appendingPathExtension(fileExtension)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try imageData.write(to: url)

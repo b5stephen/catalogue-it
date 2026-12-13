@@ -14,6 +14,7 @@ import PhotosUI
 struct PhotoPickerView: View {
     @Binding var photos: [PhotoDraft]
     @Binding var previewPhotoID: UUID?
+    let quality: PhotoQuality
 
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var isLoadingPhotos: Bool = false
@@ -25,9 +26,10 @@ struct PhotoPickerView: View {
     @State private var cameraCoordinator: CameraCoordinator?
     #endif
 
-    init(photos: Binding<[PhotoDraft]>, previewPhotoID: Binding<UUID?>, startEditing: Bool = false) {
+    init(photos: Binding<[PhotoDraft]>, previewPhotoID: Binding<UUID?>, quality: PhotoQuality, startEditing: Bool = false) {
         self._photos = photos
         self._previewPhotoID = previewPhotoID
+        self.quality = quality
         self._isEditingPhotos = State(initialValue: startEditing)
     }
 
@@ -90,7 +92,7 @@ struct PhotoPickerView: View {
                 .contextMenu {
                     // The system control reads the pasteboard without the "Allow Paste" prompt.
                     PasteButton(payloadType: ImportedPhoto.self) { pasted in
-                        photos.appendImages(pasted.map(\.data))
+                        addImages(pasted.map(\.data))
                     }
                 }
             }
@@ -151,17 +153,23 @@ struct PhotoPickerView: View {
                 }
             }
 
+            let encoded = await PhotoEncoder.encode(loaded, quality: quality)
             guard !Task.isCancelled else { return }
-            photos.appendImages(loaded)
+            photos.append(encoded: encoded)
             selectedItems = []
             isLoadingPhotos = false
         }
     }
 
+    private func addImages(_ images: [Data]) {
+        Task { photos.append(encoded: await PhotoEncoder.encode(images, quality: quality)) }
+    }
+
     #if os(iOS)
     private func appendCapturedPhoto(_ image: UIImage) {
-        guard let data = image.jpegData(compressionQuality: 0.8) else { return }
-        photos.append(PhotoDraft(imageData: data, priority: photos.count))
+        // Near-lossless, so the Photos library copy keeps the camera's detail.
+        guard let data = image.jpegData(compressionQuality: 0.95) else { return }
+        addImages([data])
         Task {
             await PhotoLibrarySaver.saveIfAuthorized(data)
         }
@@ -190,20 +198,11 @@ struct ImportedPhoto: Transferable {
 }
 
 extension View {
-    func acceptsPhotoDrops(into photos: Binding<[PhotoDraft]>) -> some View {
+    func acceptsPhotoDrops(into photos: Binding<[PhotoDraft]>, quality: PhotoQuality) -> some View {
         dropDestination(for: ImportedPhoto.self) { dropped, _ in
-            photos.wrappedValue.appendImages(dropped.map(\.data))
+            let images = dropped.map(\.data)
+            Task { photos.wrappedValue.append(encoded: await PhotoEncoder.encode(images, quality: quality)) }
             return true
-        }
-    }
-}
-
-extension [PhotoDraft] {
-    /// Compresses each image and appends it last; data that doesn't decode as an image is skipped.
-    mutating func appendImages(_ images: [Data]) {
-        for data in images {
-            guard let compressed = data.compressedAsJPEG(quality: 0.8) else { continue }
-            append(PhotoDraft(imageData: compressed, priority: count))
         }
     }
 }
@@ -342,7 +341,7 @@ struct PhotoEditDetailSheet: View {
 
 #Preview {
     Form {
-        PhotoPickerView(photos: .constant([]), previewPhotoID: .constant(nil))
+        PhotoPickerView(photos: .constant([]), previewPhotoID: .constant(nil), quality: .standard)
     }
 }
 
@@ -366,7 +365,7 @@ struct PhotoEditDetailSheet: View {
         }()
 
         var body: some View {
-            Form { PhotoPickerView(photos: $photos, previewPhotoID: .constant(nil), startEditing: true) }
+            Form { PhotoPickerView(photos: $photos, previewPhotoID: .constant(nil), quality: .standard, startEditing: true) }
         }
     }
     return Container()

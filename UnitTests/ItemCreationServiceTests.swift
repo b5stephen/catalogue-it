@@ -49,7 +49,7 @@ struct ItemCreationServiceTests {
         var drafts = FieldValueDraft.newItemDrafts(for: fixture.catalogue, statusTab: nil)
         drafts[0].textValue = title
         var photoDrafts: [PhotoDraft] = []
-        photoDrafts.appendImages(photos)
+        photoDrafts.append(encoded: photos.compactMap { PhotoEncoder.encode($0, quality: .standard) })
         return try ItemSaveService.save(
             existing: nil, in: fixture.catalogue, notes: notes,
             fieldDrafts: drafts, photoDrafts: photoDrafts,
@@ -61,7 +61,7 @@ struct ItemCreationServiceTests {
         try fixture.context.fetch(FetchDescriptor<CatalogueItem>()).filter { $0.deletedDate == nil }
     }
 
-    /// A small PNG, so the photo path's JPEG compression has something to decode.
+    /// A small PNG, so the photo encoder has something to decode.
     private func pngData(red: CGFloat) throws -> Data {
         let context = try #require(CGContext(
             data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
@@ -184,11 +184,11 @@ struct ItemCreationServiceTests {
 
     // MARK: - Photos
 
-    @Test func eachImageMakesOneItemAndNonImagesAreSkipped() throws {
+    @Test func eachImageMakesOneItemAndNonImagesAreSkipped() async throws {
         let fixture = try makeFixture()
         let images = [try pngData(red: 0.1), Data("not an image".utf8), try pngData(red: 0.8)]
 
-        let items = try ItemCreationService.createItems(
+        let items = try await ItemCreationService.createItems(
             fromPhotos: images, in: fixture.catalogue, statusTab: .option("Wishlist"),
             context: fixture.context, undoManager: nil)
 

@@ -29,6 +29,7 @@ struct MacCatalogueEditor: View {
         case tabBar
         case filterToggles
         case itemLayout
+        case photoQuality
     }
 
     private var tint: Color {
@@ -142,6 +143,12 @@ struct MacCatalogueEditor: View {
                     .badge(Text(model.layoutOptions.detailLabelLayout.title))
                     .tag(Page.itemLayout)
             }
+
+            Section("Photos") {
+                Label("Photo Quality", systemImage: "photo")
+                    .badge(Text(model.layoutOptions.photoQuality.title))
+                    .tag(Page.photoQuality)
+            }
         }
         .listStyle(.inset)
         .safeAreaInset(edge: .bottom, spacing: 0) { fieldButtons }
@@ -229,6 +236,9 @@ struct MacCatalogueEditor: View {
                 .formStyle(.grouped)
         case .itemLayout:
             ItemLayoutSettingsView(layoutOptions: $model.layoutOptions)
+                .formStyle(.grouped)
+        case .photoQuality:
+            PhotoQualitySettingsView(quality: $model.layoutOptions.photoQuality)
                 .formStyle(.grouped)
         }
     }

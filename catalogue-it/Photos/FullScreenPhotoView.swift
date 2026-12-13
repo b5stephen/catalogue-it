@@ -266,10 +266,18 @@ struct FullScreenPhotoView: View {
 
 // MARK: - Photo Transferable
 
+/// HEIC photos go out as HEIC to apps that take it; every other app gets JPEG, converted
+/// when the stored photo isn't one.
 private struct PhotoTransferable: Transferable {
     let data: Data
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .jpeg) { $0.data }
+        DataRepresentation(exportedContentType: .heic) { $0.data }
+            .exportingCondition { $0.data.imageContentType == .heic }
+        DataRepresentation(exportedContentType: .jpeg) { photo in
+            if photo.data.imageContentType == .jpeg { return photo.data }
+            guard let jpeg = photo.data.convertedToJPEG() else { throw CocoaError(.fileWriteUnknown) }
+            return jpeg
+        }
     }
 }

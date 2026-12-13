@@ -52,6 +52,8 @@ struct AddEditItemView: View {
 
     private let notesFieldID = "notesField"
 
+    private var photoQuality: PhotoQuality { catalogue.layoutOptions.photoQuality }
+
     /// Extra inset that lifts the form's visible area above the keyboard toolbar. Keyboard
     /// avoidance counts the toolbar on some OS versions and not others (iOS 27 leaves it out once
     /// the keyboard settles), so this is measured rather than fixed.
@@ -114,8 +116,9 @@ struct AddEditItemView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 Form {
-                    PhotoPickerView(photos: $photoDrafts, previewPhotoID: $previewPhotoID)
-                        .acceptsPhotoDrops(into: $photoDrafts)
+                    PhotoPickerView(photos: $photoDrafts, previewPhotoID: $previewPhotoID,
+                                    quality: photoQuality)
+                        .acceptsPhotoDrops(into: $photoDrafts, quality: photoQuality)
 
                     Section("Details") {
                         ForEach($fieldDrafts) { $draft in
@@ -124,7 +127,7 @@ struct AddEditItemView: View {
                     }
                     .submitLabel(.next)
                     .onSubmit { moveFocus(by: 1, proxy: proxy) }
-                    .acceptsPhotoDrops(into: $photoDrafts)
+                    .acceptsPhotoDrops(into: $photoDrafts, quality: photoQuality)
 
                     Section("Notes") {
                         TextField("Optional notes", text: $notes, axis: .vertical)
@@ -141,7 +144,7 @@ struct AddEditItemView: View {
                             // Outermost, so it names the Form row; inside other modifiers scrollTo can't find it.
                             .id(notesFieldID)
                     }
-                    .acceptsPhotoDrops(into: $photoDrafts)
+                    .acceptsPhotoDrops(into: $photoDrafts, quality: photoQuality)
                 }
 #if os(iOS)
                 .safeAreaInset(edge: .bottom, spacing: 0) {

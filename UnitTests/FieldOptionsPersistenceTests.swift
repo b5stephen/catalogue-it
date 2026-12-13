@@ -65,6 +65,7 @@ struct FieldOptionsPersistenceTests {
                 ("NumberFormat", NumberFormat.currency as Any),
                 ("DisplayRole", DisplayRole.none as Any),
                 ("CatalogueLayoutOptions", CatalogueLayoutOptions() as Any),
+                ("PhotoQuality", PhotoQuality.standard as Any),
             ] {
                 results[value.0] = (value.1 as? any Encodable) != nil && (type(of: value.1) as? any Decodable.Type) != nil
             }

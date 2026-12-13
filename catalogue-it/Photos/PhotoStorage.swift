@@ -31,11 +31,12 @@ nonisolated struct PhotoStorageScan: Sendable, Equatable {
         }
     }
 
-    /// `nil` when optimising wouldn't shrink the photo enough to keep the result.
+    /// `nil` when optimising wouldn't shrink the photo enough to keep the result. A photo no
+    /// larger than the level's size was already added or optimised at it (or is smaller still):
+    /// re-encoding it saves little, however its bytes compare with the typical figure.
     static func estimatedBytes(of photo: PhotoSize, at quality: PhotoQuality) -> Int64? {
-        guard let target = quality.maxPixelSize else { return nil }
-        let side = Double(min(photo.longSide, target))
-        let estimate = Int64(Double(quality.typicalBytesPerPhoto.lowerBound) * side * side / Double(target * target))
+        guard let target = quality.maxPixelSize, photo.longSide > target else { return nil }
+        let estimate = quality.typicalBytesPerPhoto.lowerBound
         return PhotoStorageActor.isWorthKeeping(estimate, over: photo.bytes) ? estimate : nil
     }
 }

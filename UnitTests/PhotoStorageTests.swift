@@ -134,6 +134,11 @@ struct PhotoStorageTests {
         #expect(scan.offer(for: .standard) != nil)
         #expect(PhotoStorageScan(photos: [PhotoSize(bytes: 500_000, longSide: 4000)]).offer(for: .standard) == nil,
                 "too little to be worth offering")
+        #expect(PhotoStorageScan(photos: Array(repeating: PhotoSize(bytes: 900_000, longSide: 2048), count: 10))
+                    .offer(for: .standard) == nil,
+                "photos already at Standard's size are never offered, however detailed")
+        #expect(PhotoStorageScan(photos: Array(repeating: PhotoSize(bytes: 900_000, longSide: 2048), count: 10))
+                    .offer(for: .high) == nil, "nor at a higher level")
     }
 
     // MARK: - Optimise

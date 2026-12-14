@@ -72,7 +72,7 @@ struct CatalogueExportTests {
         #expect(dto.items.first?.fieldValues.count == 2)
         #expect(file.exportedAt == at, "The file and its name carry the same time")
         #expect(
-            written.fileName == "Planes \(ExportFileName.stamp(at)).json",
+            written.fileName == "Planes \(ExportFileName.stamp(at)).catalogue",
             "The whole catalogue is named for it alone"
         )
     }
@@ -94,6 +94,33 @@ struct CatalogueExportTests {
 
         let withoutPhotos = try await DataFileTestSupport.write(catalogue, in: container, includesPhotos: false).decoded()
         #expect(withoutPhotos.catalogues.first?.items.first?.photos.isEmpty == true)
+    }
+
+    @Test("Photos are stored as files beside the manifest, exactly as given, in order")
+    func dataFilePhotosAsFiles() async throws {
+        let container = try makeContainer()
+        let ctx = container.mainContext
+        let (catalogue, _, _) = makeSampleCatalogue(in: ctx)
+        let item = try #require(catalogue.items.first)
+        let front = Data([0xFF, 0xD8, 0xFF, 0x01])
+        let back = Data([0xFF, 0xD8, 0xFF, 0x02])
+        for (index, bytes) in [(1, back), (0, front)] {
+            let photo = ItemPhoto(imageData: bytes, priority: index, caption: index == 0 ? "Front" : nil)
+            photo.item = item
+            ctx.insert(photo)
+        }
+
+        let written = try await DataFileTestSupport.write(catalogue, in: container)
+        let archive = try written.archive()
+        #expect(archive.paths == ["catalogue.json", "photos/1.jpg", "photos/2.jpg"])
+        #expect(try archive.contents(of: "photos/1.jpg") == front)
+
+        let manifest = try #require(try archive.contents(of: "catalogue.json"))
+        #expect(manifest.firstRange(of: Data("imageData".utf8)) == nil, "No photo bytes in the JSON")
+
+        let photos = try #require(written.decoded().catalogues.first?.items.first?.photos)
+        #expect(photos.map(\.imageData) == [front, back])
+        #expect(photos.map(\.caption) == ["Front", nil])
     }
 
     @Test("Some items: the catalogue's whole setup, only those items, in the order given")
@@ -120,10 +147,10 @@ struct CatalogueExportTests {
         let dto = try #require(written.decoded().catalogues.first)
         #expect(dto.fieldDefinitions.count == 2)
         #expect(dto.items.map { $0.fieldValues.first?.textValue } == ["Lancaster", "Hurricane"])
-        #expect(written.fileName == "Planes – 2 items \(stamp).json")
+        #expect(written.fileName == "Planes – 2 items \(stamp).catalogue")
 
         let single = try await DataFileTestSupport.write(catalogue, in: container, items: [added[1]], exportedAt: at)
-        #expect(single.fileName == "Planes – 1 item \(stamp).json")
+        #expect(single.fileName == "Planes – 1 item \(stamp).catalogue")
     }
 
     @Test("Soft-deleted items are left out, even when asked for")
@@ -179,6 +206,12 @@ struct CatalogueExportTests {
         let (original, _, _) = makeSampleCatalogue(in: ctx)
         original.icon = .photo(Data([0xFF, 0xD8, 0xFF, 0x01]))
 
+        let originalItem = try #require(original.items.first)
+        let photoBytes = Data([0xFF, 0xD8, 0xFF, 0x09])
+        let photo = ItemPhoto(imageData: photoBytes, priority: 0, caption: "Box")
+        photo.item = originalItem
+        ctx.insert(photo)
+
         let data = try await DataFileTestSupport.write(original, in: container).data
         let imported = try await CatalogueImporter.importCatalogues(
             from: data,
@@ -199,6 +232,8 @@ struct CatalogueExportTests {
 
         let item = try #require(copy.items.first)
         #expect(item.notes == "First build")
+        #expect(item.photos.map(\.imageData) == [photoBytes], "Photos come back from the archive")
+        #expect(item.photos.first?.caption == "Box")
         #expect(item.searchText.contains("spitfire"), "Search text is rebuilt on import")
         let year = try #require(item.fieldValues.first { $0.fieldType == .number })
         #expect(year.numberValue == 1936)

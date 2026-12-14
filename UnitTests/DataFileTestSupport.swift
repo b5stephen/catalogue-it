@@ -15,10 +15,13 @@ enum DataFileTestSupport {
         let data: Data
         let fileName: String
 
+        /// With each photo's bytes read back from the archive.
         func decoded() throws -> CatalogueExportFile {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(CatalogueExportFile.self, from: data)
+            try CatalogueImporter.decode(data)
+        }
+
+        func archive() throws -> ZipArchive {
+            try ZipArchive(data)
         }
     }
 

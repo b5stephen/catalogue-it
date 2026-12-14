@@ -276,13 +276,17 @@ actor ItemImporter {
             }
             ItemDerivedColumns.refresh(on: item, fieldValues: values, definitions: definitions)
 
-            for photoDTO in dto.photos {
-                let photo = ItemPhoto(imageData: photoDTO.imageData, priority: photoDTO.priority, caption: photoDTO.caption)
+            // A photo whose archive file was missing has no bytes and is left out.
+            let photos = dto.photos.compactMap { photoDTO in
+                photoDTO.imageData.map { (data: $0, priority: photoDTO.priority, caption: photoDTO.caption) }
+            }
+            for photoDTO in photos {
+                let photo = ItemPhoto(imageData: photoDTO.data, priority: photoDTO.priority, caption: photoDTO.caption)
                 modelContext.insert(photo)
                 photo.item = item
             }
-            let cover = dto.photos.min { $0.priority < $1.priority }
-            batch.append((item, cover.flatMap { makeThumbnailData(from: $0.imageData) }))
+            let cover = photos.min { $0.priority < $1.priority }
+            batch.append((item, cover.flatMap { makeThumbnailData(from: $0.data) }))
 
             if (index + 1) % Self.batchSize == 0 { try flush() }
             onProgress(index + 1)

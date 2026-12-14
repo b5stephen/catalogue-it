@@ -5,6 +5,7 @@
 
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 #else
@@ -94,7 +95,7 @@ struct ExportComposerView: View {
         switch format {
         case .message: attachesPhoto ? photos.first : nil
         case .card: cardPhotoIndex.flatMap { photos.indices.contains($0) ? photos[$0] : nil }
-        case .spreadsheet, .data: nil
+        case .spreadsheet, .data, .photos: nil
         }
     }
 
@@ -158,7 +159,7 @@ struct ExportComposerView: View {
                 // A Data export is usually a backup, which a filter in force would quietly cut short.
                 if new == .data, filters != nil { scope = .all }
             }
-            .task(id: PhotoCountKey(ids: exportIDs, isData: format == .data)) { await countPhotos() }
+            .task(id: PhotoCountKey(ids: exportIDs, countsPhotos: format.writesFiles)) { await countPhotos() }
             .onChange(of: scope) { _, new in loadScope(new) }
             .onDisappear {
                 exportTask?.cancel()
@@ -179,7 +180,7 @@ struct ExportComposerView: View {
             .alert("Couldn't Create File", isPresented: $exportFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(format == .data ? "The file couldn't be created. Try again." : "The spreadsheet couldn't be created. Try again.")
+                Text(format.writesFiles ? "The file couldn't be created. Try again." : "The spreadsheet couldn't be created. Try again.")
             }
             .task(id: wantedPhoto?.persistentModelID) { await loadPhoto() }
             .task(id: didCopy) {
@@ -244,9 +245,17 @@ struct ExportComposerView: View {
             if let card { ExportCardPreview(card: card) }
         case .data:
             ExportDataPreview(
+                systemImage: "archivebox",
                 catalogueName: catalogue.name,
                 itemCount: exportIDs.count,
                 photoCount: includesPhotos ? photoCount : nil
+            )
+        case .photos:
+            ExportDataPreview(
+                systemImage: "photo.on.rectangle.angled",
+                catalogueName: catalogue.name,
+                itemCount: exportIDs.count,
+                photoCount: photoCount
             )
         }
     }
@@ -274,6 +283,11 @@ struct ExportComposerView: View {
                     Toggle("Include photos", isOn: $includesPhotos)
                 } footer: {
                     Text("Everything about these items, with the catalogue's fields and settings. Open the file in Catalogue-It to add them as a new catalogue.")
+                }
+            } else if format == .photos {
+                Section {
+                } footer: {
+                    Text(photosFooter)
                 }
             } else {
                 Section("Options") { options }
@@ -314,7 +328,7 @@ struct ExportComposerView: View {
                 ForEach(SpreadsheetEncoding.ValueStyle.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             Toggle("Header row", isOn: $spreadsheetOptions.includesHeader)
-        case .data:
+        case .data, .photos:
             EmptyView()
         }
     }
@@ -365,7 +379,7 @@ struct ExportComposerView: View {
     private var actions: some View {
         HStack(spacing: 12) {
             // A file of photos is no use on the pasteboard.
-            if format != .data {
+            if !format.writesFiles {
                 Button {
                     copy()
                 } label: {
@@ -386,7 +400,20 @@ struct ExportComposerView: View {
             .buttonStyle(.glassProminent)
             .background { ShareSheetAnchor(content: $pendingShare) }
             .accessibilityIdentifier("exportShareButton")
-            .disabled(isExporting)
+            .disabled(isExporting || hasNoPhotosToExport)
+#if os(macOS)
+            if format != .message && format != .card {
+                Button {
+                    save()
+                } label: {
+                    Label("Save…", systemImage: "square.and.arrow.down")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("exportSaveButton")
+                .disabled(isExporting || hasNoPhotosToExport)
+            }
+#endif
         }
         .controlSize(.large)
         .padding(.horizontal)
@@ -426,7 +453,7 @@ struct ExportComposerView: View {
     }
 
     private func countPhotos() async {
-        guard format == .data else { return }
+        guard format.writesFiles else { return }
         let ids = exportIDs
         let container = modelContext.container
         photoCount = nil
@@ -468,7 +495,7 @@ struct ExportComposerView: View {
 #if os(macOS)
     private func pasteboardObjects() -> [any NSPasteboardWriting] {
         switch format {
-        case .spreadsheet, .data:
+        case .spreadsheet, .data, .photos:
             return []
         case .message:
             var objects: [any NSPasteboardWriting] = [messageText as NSString]
@@ -496,22 +523,92 @@ struct ExportComposerView: View {
             )
             return
         case .data:
-            let request = DataFileRequest(
-                catalogueID: catalogue.persistentModelID,
-                itemIDs: exportIDs,
-                includesPhotos: includesPhotos
-            )
-            runExport(
-                { container, progress in
-                    try await DataFileWriter(modelContainer: container).write(request, onProgress: progress)
-                },
-                then: { url in pendingShare = .file(url) }
-            )
+            runExport(dataExport(), then: { url in pendingShare = .file(url) })
+            return
+        case .photos:
+            runExport(photoExport(.zip), then: { url in pendingShare = .file(url) })
             return
         case .message, .card:
             break
         }
         pendingShare = .itemProviders(itemProviders(forCopy: false))
+    }
+
+    private func dataExport() -> @Sendable (ModelContainer, @escaping SpreadsheetWriter.Progress) async throws -> URL {
+        let request = DataFileRequest(
+            catalogueID: catalogue.persistentModelID,
+            itemIDs: exportIDs,
+            includesPhotos: includesPhotos
+        )
+        return { container, progress in
+            try await DataFileWriter(modelContainer: container).write(request, onProgress: progress)
+        }
+    }
+
+    private func photoExport(
+        _ output: PhotoExportRequest.Output
+    ) -> @Sendable (ModelContainer, @escaping SpreadsheetWriter.Progress) async throws -> URL {
+        let request = PhotoExportRequest(catalogueID: catalogue.persistentModelID, itemIDs: exportIDs, output: output)
+        return { container, progress in
+            try await PhotoExportWriter(modelContainer: container).write(request, onProgress: progress)
+        }
+    }
+
+#if os(macOS)
+    /// Writes to a temporary location first, so the panel can offer the export's own name,
+    /// then moves it to where the user chose. Photos are saved as a folder.
+    private func save() {
+        let work: @Sendable (ModelContainer, @escaping SpreadsheetWriter.Progress) async throws -> URL
+        switch format {
+        case .spreadsheet:
+            let request = spreadsheetRequest
+            work = { container, progress in
+                try await SpreadsheetWriter(modelContainer: container).writeCSV(request, onProgress: progress)
+            }
+        case .data:
+            work = dataExport()
+        case .photos:
+            work = photoExport(.folder)
+        case .message, .card:
+            return
+        }
+        runExport(work, then: { url in
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = url.lastPathComponent
+            panel.canCreateDirectories = true
+            panel.isExtensionHidden = false
+            if url.hasDirectoryPath {
+                panel.allowedContentTypes = [.folder]
+            } else if let type = UTType(filenameExtension: url.pathExtension) {
+                panel.allowedContentTypes = [type]
+            }
+            let response = panel.runModal()
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            guard response == .OK, let destination = panel.url else { return }
+            do {
+                // The panel has already asked whether to replace an existing file.
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.trashItem(at: destination, resultingItemURL: nil)
+                }
+                try FileManager.default.moveItem(at: url, to: destination)
+            } catch {
+                exportFailed = true
+            }
+        })
+    }
+#endif
+
+    /// Share and Save have nothing to write once the count is in and is zero.
+    private var hasNoPhotosToExport: Bool {
+        format == .photos && photoCount == 0
+    }
+
+    private var photosFooter: LocalizedStringKey {
+#if os(macOS)
+        "Each photo as an image file named after its item, exactly as stored. Save puts them in a folder; Share sends them as one zip file."
+#else
+        "Each photo as an image file named after its item, exactly as stored, sent as one zip file."
+#endif
     }
 
     /// Runs `work` off the main thread, where it makes its own writer from the container. The
@@ -555,10 +652,10 @@ struct ExportComposerView: View {
     }
 
     /// Ticks stay for the columns both formats share; columns only the new format offers start
-    /// ticked, as every column does. Data has no columns, so it carries nothing and the next
+    /// ticked, as every column does. Data and Photos have no columns, so they carry nothing and the next
     /// format picks up from the one before it.
     private func carryTicks(to new: ExportFormat) {
-        guard new != .data else { return }
+        guard !new.writesFiles else { return }
         let old = tickedFormat
         tickedFormat = new
         let oldColumns = Set(old.columns(for: catalogue))
@@ -570,7 +667,7 @@ struct ExportComposerView: View {
     /// Rendered here, on demand, from the same card the preview shows.
     private func itemProviders(forCopy: Bool) -> [NSItemProvider] {
         switch format {
-        case .spreadsheet, .data:
+        case .spreadsheet, .data, .photos:
             return []
         case .message:
             var providers = [NSItemProvider(object: messageText as NSString)]
@@ -606,7 +703,7 @@ struct ExportComposerView: View {
 
 private struct PhotoCountKey: Equatable {
     let ids: [PersistentIdentifier]
-    let isData: Bool
+    let countsPhotos: Bool
 }
 
 // MARK: - Value Style Titles

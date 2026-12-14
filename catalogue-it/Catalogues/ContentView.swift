@@ -63,6 +63,15 @@ struct ContentView: View {
             selectedCatalogue = catalogue
         })
         .environment(\.importAction, ImportAction { importRequest = $0 })
+        // A backup opened from Files or Finder. On the Mac, an open window takes it rather than
+        // a new one opening.
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            importRequest = ImportRequest(source: .opened(url))
+        }
+#if os(macOS)
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+#endif
         .onChange(of: IntentNavigation.shared.pendingCatalogueID, initial: true) { _, id in
             guard let id else { return }
             IntentNavigation.shared.pendingCatalogueID = nil

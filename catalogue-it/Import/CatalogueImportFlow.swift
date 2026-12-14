@@ -82,7 +82,7 @@ struct CatalogueImportFlow: ViewModifier {
             }
             .fileImporter(
                 isPresented: $isPickingFile,
-                allowedContentTypes: [.json, .excelWorkbook, .legacyExcelWorkbook, .commaSeparatedText, .tabSeparatedText, .delimitedText, .plainText],
+                allowedContentTypes: [.catalogueBackup, .json, .excelWorkbook, .legacyExcelWorkbook, .commaSeparatedText, .tabSeparatedText, .delimitedText, .plainText],
                 allowsMultipleSelection: false
             ) { result in
                 open(result)
@@ -169,6 +169,8 @@ struct CatalogueImportFlow: ViewModifier {
             open(name: drop.name, suggesting: request.suggestedDestination) {
                 try Self.source(from: drop.data, isDataFile: drop.isDataFile)
             }
+        case .opened(let url):
+            open(url, suggesting: request.suggestedDestination)
         }
     }
 
@@ -179,10 +181,17 @@ struct CatalogueImportFlow: ViewModifier {
             if case .failure(let error) = result { errorMessage = error.localizedDescription }
             return
         }
+        open(url, suggesting: suggestion)
+    }
+
+    private func open(_ url: URL, suggesting suggestion: ImportDestination?) {
         open(name: url.deletingPathExtension().lastPathComponent, suggesting: suggestion) {
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-            return try Self.source(from: Data(contentsOf: url), isDataFile: url.pathExtension.lowercased() == "json")
+            // Mapped, so a backup's photos are paged in one at a time as they are copied out.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let isDataFile = ["json", CatalogueBackup.pathExtension].contains(url.pathExtension.lowercased())
+            return try Self.source(from: data, isDataFile: isDataFile)
         }
     }
 
@@ -217,9 +226,13 @@ struct CatalogueImportFlow: ViewModifier {
         Task { await run(confirmed) }
     }
 
-    /// A Data file is JSON and a workbook is a zip, whatever their names; everything else is
-    /// read as delimited text.
+    /// Recognised by content, whatever the name: a backup is a zip with a manifest, an older
+    /// Data file is JSON, and a workbook is any other zip; everything else is read as
+    /// delimited text.
     nonisolated private static func source(from data: Data, isDataFile: Bool) throws -> Source {
+        if let backup = try CatalogueBackup.read(data) {
+            return .dataFile(backup)
+        }
         let firstByte = data.first { !(Character(UnicodeScalar($0)).isWhitespace) }
         if isDataFile || firstByte == UInt8(ascii: "{") {
             return .dataFile(try CatalogueImporter.decode(data))

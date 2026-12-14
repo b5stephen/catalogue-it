@@ -7,8 +7,9 @@ import SwiftUI
 
 // MARK: - Export Data Preview
 
-/// The file as a document icon, with what it holds.
+/// The file as an icon, with what it holds.
 struct ExportDataPreview: View {
+    let systemImage: String
     let catalogueName: String
     let itemCount: Int
     /// `nil` while counting, and when photos are left out.
@@ -16,7 +17,7 @@ struct ExportDataPreview: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "doc.text")
+            Image(systemName: systemImage)
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(.tint)
             VStack(spacing: 4) {

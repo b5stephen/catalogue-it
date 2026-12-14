@@ -12,9 +12,18 @@ import SwiftData
 
 nonisolated enum CatalogueImporter {
 
-    /// Reads a Data file and upgrades v1 wishlists, so every caller sees v2 catalogues. Large
-    /// with photos: call it off the main actor.
+    /// Reads a backup archive or an older `.json` Data file, and upgrades v1 wishlists so every
+    /// caller sees v2 catalogues. Large with photos: call it off the main actor.
     static func decode(_ data: Data) throws -> CatalogueExportFile {
+        if ZipArchive.isZip(data) {
+            guard let file = try CatalogueBackup.read(data) else { throw ImportError.notABackup }
+            return file
+        }
+        return try decodeManifest(data)
+    }
+
+    /// The JSON alone: a whole v1/v2 file, or a backup's `catalogue.json`.
+    static func decodeManifest(_ data: Data) throws -> CatalogueExportFile {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         var file = try decoder.decode(CatalogueExportFile.self, from: data)
@@ -45,11 +54,14 @@ nonisolated enum CatalogueImporter {
 
     enum ImportError: LocalizedError {
         case unsupportedVersion(Int)
+        case notABackup
 
         var errorDescription: String? {
             switch self {
             case .unsupportedVersion(let v):
                 return "This file uses format version \(v), which is newer than this version of Catalogue-It supports."
+            case .notABackup:
+                return String(localized: "This archive isn't a Catalogue-It backup.")
             }
         }
     }

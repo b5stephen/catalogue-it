@@ -18,10 +18,10 @@ struct DataFileRequest: Sendable {
 
 // MARK: - Data File Writer
 
-/// Builds the Data export: a `CatalogueExportFile` that `CatalogueImporter` reads back as a new
-/// catalogue. Items are encoded and written a batch at a time, each batch on a fresh context, so
-/// photo data is released as it goes rather than held for the whole file. Enter with
-/// `Task.detached`, as for `SpreadsheetWriter`.
+/// Builds the Data export, a `CatalogueBackup` that `CatalogueImportFlow` reads back as a new
+/// catalogue. Items are encoded a batch at a time, each batch on a fresh context, and each
+/// photo goes into the archive as it is reached, so photo data is released as it goes rather
+/// than held for the whole file. Enter with `Task.detached`, as for `SpreadsheetWriter`.
 @ModelActor
 actor DataFileWriter {
     /// Small, because an item's photos can run to several megabytes.
@@ -32,7 +32,7 @@ actor DataFileWriter {
         case unexpectedLayout
     }
 
-    /// A JSON file in a fresh temporary directory, removed again if the write fails or is
+    /// A backup in a fresh temporary directory, removed again if the write fails or is
     /// cancelled.
     func write(_ request: DataFileRequest, onProgress: SpreadsheetWriter.Progress = { _, _ in }) throws -> URL {
         guard let catalogue = modelContext.model(for: request.catalogueID) as? Catalogue else {
@@ -48,31 +48,47 @@ actor DataFileWriter {
             itemCount: wholeCatalogue ? nil : request.itemIDs.count,
             exportedAt: request.exportedAt
         ))
+        let manifestURL = directory.appending(path: CatalogueBackup.manifestPath)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         do {
-            guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+            let archive = try ZipWriter(url: url, modified: request.exportedAt)
+            guard FileManager.default.createFile(atPath: manifestURL.path, contents: nil) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            let handle = try FileHandle(forWritingTo: url)
-            defer { try? handle.close() }
-            try handle.write(contentsOf: head)
+            let manifest = try FileHandle(forWritingTo: manifestURL)
+            defer { try? manifest.close() }
+            try manifest.write(contentsOf: head)
 
             let total = request.itemIDs.count
             onProgress(0, total)
             var isFirst = true
+            var photoNumber = 0
             for start in stride(from: 0, to: total, by: Self.batchSize) {
                 try Task.checkCancellation()
                 let ids = Array(request.itemIDs[start..<min(start + Self.batchSize, total)])
                 var chunk = Data()
                 for item in try items(ids, in: ModelContext(modelContainer)) {
+                    var photos: [ItemPhotoDTO] = []
+                    if request.includesPhotos {
+                        for photo in item.photos.sorted(by: { $0.priority < $1.priority }) {
+                            photoNumber += 1
+                            let path = CatalogueBackup.photoPath(number: photoNumber, imageData: photo.imageData)
+                            try archive.add(path, data: photo.imageData)
+                            photos.append(ItemPhotoDTO(photo, file: path))
+                        }
+                    }
                     if !isFirst { chunk.append(UInt8(ascii: ",")) }
                     isFirst = false
-                    chunk.append(try encoder.encode(CatalogueItemDTO(item, includePhotos: request.includesPhotos)))
+                    chunk.append(try encoder.encode(CatalogueItemDTO(item, photos: photos)))
                 }
-                try handle.write(contentsOf: chunk)
+                try manifest.write(contentsOf: chunk)
                 onProgress(start + ids.count, total)
             }
-            try handle.write(contentsOf: tail)
+            try manifest.write(contentsOf: tail)
+            try manifest.close()
+            try archive.add(CatalogueBackup.manifestPath, contentsOf: manifestURL)
+            try archive.finish()
+            try FileManager.default.removeItem(at: manifestURL)
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
@@ -129,7 +145,7 @@ actor DataFileWriter {
             qualifier: qualifier,
             exportedAt: exportedAt,
             timeZone: timeZone,
-            pathExtension: "json"
+            pathExtension: CatalogueBackup.pathExtension
         )
     }
 

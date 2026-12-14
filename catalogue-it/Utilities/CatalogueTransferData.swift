@@ -16,7 +16,9 @@ nonisolated struct CatalogueExportFile: Codable {
     /// - v1: wishlist was an `isWishlist` boolean on each item.
     /// - v2: wishlist is an ordinary field with `displayRole: .statusTabs`, and catalogues have
     ///   `showAllTab`. v1 still imports — see `LegacyWishlistUpgrade`.
-    static let currentVersion = 2
+    /// - v3: written only inside a backup archive, where each photo names its file in the
+    ///   archive instead of carrying its bytes. v1 and v2 `.json` files still import.
+    static let currentVersion = 3
 
     var version: Int = CatalogueExportFile.currentVersion
     var exportedAt: Date
@@ -85,7 +87,10 @@ nonisolated struct FieldValueDTO: Codable {
 // MARK: - Item Photo DTO
 
 nonisolated struct ItemPhotoDTO: Codable {
-    var imageData: Data
+    /// Inline in v1 and v2 files; filled from `file` when a backup archive is read.
+    var imageData: Data?
+    /// v3: the photo's path inside the backup archive.
+    var file: String?
     var priority: Int
     var caption: String?
 }
@@ -140,15 +145,13 @@ nonisolated extension FieldDefinitionDTO {
 }
 
 nonisolated extension CatalogueItemDTO {
-    init(_ item: CatalogueItem, includePhotos: Bool = true) {
+    init(_ item: CatalogueItem, photos: [ItemPhotoDTO] = []) {
         createdDate = item.createdDate
         modifiedDate = item.modifiedDate
         isWishlist = nil
         notes = item.notes
         fieldValues = item.fieldValues.compactMap(FieldValueDTO.init)
-        photos = includePhotos
-            ? item.photos.sorted { $0.priority < $1.priority }.map(ItemPhotoDTO.init)
-            : []
+        self.photos = photos
     }
 }
 
@@ -166,8 +169,9 @@ nonisolated extension FieldValueDTO {
 }
 
 nonisolated extension ItemPhotoDTO {
-    init(_ photo: ItemPhoto) {
-        imageData = photo.imageData
+    /// Names the photo's archive file instead of carrying its bytes.
+    init(_ photo: ItemPhoto, file: String) {
+        self.file = file
         priority = photo.priority
         caption = photo.caption
     }

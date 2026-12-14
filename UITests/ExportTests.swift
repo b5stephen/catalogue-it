@@ -50,6 +50,20 @@ final class ExportTests: XCTestCase {
         assertShareSheet()
     }
 
+    func testPhotosWithNoPhotosCannotShare() throws {
+        openCatalogue()
+        openToolbarEntry("Share…")
+
+        let share = app.buttons["exportShareButton"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "The export composer should open")
+        app.buttons["Photos"].tap()
+        XCTAssertFalse(app.buttons["exportCopyButton"].exists, "Photos has no Copy")
+        // The seeded catalogue has no photos; once counted, there is nothing to share.
+        let disabled = NSPredicate(format: "isEnabled == false")
+        expectation(for: disabled, evaluatedWith: share)
+        waitForExpectations(timeout: 5)
+    }
+
     // MARK: - Helpers
 
     private func assertShareSheet() {

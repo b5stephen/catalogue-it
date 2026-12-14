@@ -13,6 +13,8 @@ enum ExportFormat: CaseIterable, Identifiable {
     case spreadsheet
     /// Everything about the items, photos included, for importing back into the app.
     case data
+    /// The items' photos as image files named after their items.
+    case photos
 
     var id: Self { self }
 
@@ -25,6 +27,7 @@ enum ExportFormat: CaseIterable, Identifiable {
         case .card: "Card"
         case .spreadsheet: "Spreadsheet"
         case .data: "Data"
+        case .photos: "Photos"
         }
     }
 
@@ -39,15 +42,18 @@ enum ExportFormat: CaseIterable, Identifiable {
     static func available(forItemCount count: Int) -> [ExportFormat] {
         switch count {
         case 1: allCases
-        case 2...messageItemLimit: [.message, .spreadsheet, .data]
-        default: [.spreadsheet, .data]
+        case 2...messageItemLimit: [.message, .spreadsheet, .data, .photos]
+        default: [.spreadsheet, .data, .photos]
         }
     }
 
+    /// Data and Photos write files of their own rather than chosen columns.
+    var writesFiles: Bool { self == .data || self == .photos }
+
     /// Fields in `sortedFieldDefinitions` order, then the Item info extras. Data has none to
-    /// choose: it always holds everything.
+    /// choose: it always holds everything; nor do Photos.
     func columns(for catalogue: Catalogue) -> [ExportColumn] {
-        guard self != .data else { return [] }
+        guard !writesFiles else { return [] }
         var columns = catalogue.sortedFieldDefinitions.map { ExportColumn.field($0.fieldID) }
         columns.append(.notes)
         if self == .spreadsheet {

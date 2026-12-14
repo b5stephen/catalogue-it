@@ -9,13 +9,15 @@ import UniformTypeIdentifiers
 
 // MARK: - Import Request
 
-/// What starts an import: the file picker, the clipboard, or something dropped. Handled by
+/// What starts an import: the file picker, the clipboard, something dropped, or a file opened
+/// in the app from Files or Finder. Handled by
 /// `CatalogueImportFlow`, which `ContentView` hosts.
 struct ImportRequest: Identifiable {
     enum Source {
         case file
         case paste
         case dropped(ImportDrop)
+        case opened(URL)
     }
 
     let id = UUID()
@@ -54,6 +56,9 @@ nonisolated struct ImportDrop: Transferable {
     let isDataFile: Bool
 
     static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .catalogueBackup) { received in
+            try ImportDrop(file: received.file, isDataFile: true)
+        }
         FileRepresentation(importedContentType: .json) { received in
             try ImportDrop(file: received.file, isDataFile: true)
         }
@@ -101,7 +106,7 @@ extension UTType {
 // MARK: - Drop Target
 
 extension View {
-    /// Accepts a Data file, Excel workbook, spreadsheet or text dropped here, importing into `destination`.
+    /// Accepts a backup or Data file, Excel workbook, spreadsheet or text dropped here, importing into `destination`.
     func importDropTarget(into destination: ImportDestination?, isTargeted: Binding<Bool>? = nil) -> some View {
         modifier(ImportDropTarget(destination: destination, isTargeted: isTargeted))
     }

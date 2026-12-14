@@ -7,7 +7,7 @@ import Foundation
 
 // MARK: - Export File Name
 
-/// `"<Catalogue>[ – <qualifier>] 2026-11-29 14.32.<ext>"`, so repeated exports don't overwrite
+/// `"<Catalogue>[ – <qualifier>] 2026-11-29 14.32[.<ext>]"`, so repeated exports don't overwrite
 /// each other. The stamp is fixed-format rather than localised: year first sorts by date in
 /// Finder and Files, and a localised date or time can contain `/` or `:`.
 nonisolated enum ExportFileName {
@@ -16,11 +16,12 @@ nonisolated enum ExportFileName {
         qualifier: String? = nil,
         exportedAt: Date,
         timeZone: TimeZone = .current,
-        pathExtension: String
+        pathExtension: String?
     ) -> String {
-        let name = safe(catalogueName)
-        let base = qualifier.map { "\(name) – \($0)" } ?? name
-        return "\(base) \(stamp(exportedAt, timeZone: timeZone)).\(pathExtension)"
+        let safeName = safe(catalogueName)
+        let base = qualifier.map { "\(safeName) – \($0)" } ?? safeName
+        let name = "\(base) \(stamp(exportedAt, timeZone: timeZone))"
+        return pathExtension.map { "\(name).\($0)" } ?? name
     }
 
     /// `/` separates paths, and `:` is shown as `/` by Finder.

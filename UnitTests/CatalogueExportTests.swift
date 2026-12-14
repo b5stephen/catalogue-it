@@ -241,6 +241,38 @@ struct CatalogueExportTests {
             "Sort keys are recomputed on import")
     }
 
+    // MARK: - Backup Items
+
+    @Test("A backup takes the catalogue's live items, oldest first")
+    func liveItemIDsForBackup() async throws {
+        let container = try makeContainer()
+        let ctx = container.mainContext
+        let (catalogue, _, _) = makeSampleCatalogue(in: ctx)
+        let original = try #require(catalogue.items.first)
+        original.createdDate = Date(timeIntervalSince1970: 2_000)
+
+        let older = CatalogueItem()
+        older.createdDate = Date(timeIntervalSince1970: 1_000)
+        older.catalogue = catalogue
+        ctx.insert(older)
+
+        let deleted = CatalogueItem()
+        deleted.deletedDate = Date.now
+        deleted.catalogue = catalogue
+        ctx.insert(deleted)
+
+        let other = Catalogue(name: "Stamps", iconName: "envelope", colorHex: "#00FF00")
+        ctx.insert(other)
+        let elsewhere = CatalogueItem()
+        elsewhere.catalogue = other
+        ctx.insert(elsewhere)
+        try ctx.save()
+
+        let writer = DataFileWriter(modelContainer: container)
+        let ids = try await writer.liveItemIDs(catalogueID: catalogue.persistentModelID)
+        #expect(ids == [older.persistentModelID, original.persistentModelID])
+    }
+
     // MARK: - Photo Count
 
     @Test("The preview's photo count covers only the chosen items")

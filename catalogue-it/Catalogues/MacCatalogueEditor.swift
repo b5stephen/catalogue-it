@@ -68,6 +68,7 @@ struct MacCatalogueEditor: View {
         .onChange(of: page) { newOptionText = "" }
         .optimisePhotosConfirmation(
             isPresented: $offeringOptimisation,
+            catalogueID: model.catalogue?.persistentModelID,
             count: optimisationOffer?.count ?? 0,
             savedBytes: optimisationOffer?.savedBytes ?? 0,
             quality: model.layoutOptions.photoQuality,

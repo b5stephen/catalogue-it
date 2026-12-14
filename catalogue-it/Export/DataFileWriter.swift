@@ -96,6 +96,17 @@ actor DataFileWriter {
         return url
     }
 
+    /// Every item outside Recently Deleted, oldest first: what a whole-catalogue backup holds.
+    func liveItemIDs(catalogueID: PersistentIdentifier) throws -> [PersistentIdentifier] {
+        var descriptor = FetchDescriptor<CatalogueItem>(
+            predicate: #Predicate { $0.catalogue?.persistentModelID == catalogueID && $0.deletedDate == nil },
+            sortBy: [SortDescriptor(\.createdDate)])
+        // A sorted identifier fetch throws `sortingPendingChangesWithIdentifiers` unless pending
+        // changes are left out; this actor's context has none to miss.
+        descriptor.includePendingChanges = false
+        return try modelContext.fetchIdentifiers(descriptor)
+    }
+
     /// A count query, so no image data is loaded.
     func photoCount(itemIDs: [PersistentIdentifier]) throws -> Int {
         try modelContext.fetchCount(FetchDescriptor<ItemPhoto>(predicate: #Predicate { photo in

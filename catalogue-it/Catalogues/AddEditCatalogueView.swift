@@ -178,6 +178,7 @@ struct AddEditCatalogueView: View {
             .task { await model.loadPhotoScan() }
             .optimisePhotosConfirmation(
                 isPresented: $offeringOptimisation,
+                catalogueID: model.catalogue?.persistentModelID,
                 count: optimisationOffer?.count ?? 0,
                 savedBytes: optimisationOffer?.savedBytes ?? 0,
                 quality: model.layoutOptions.photoQuality,

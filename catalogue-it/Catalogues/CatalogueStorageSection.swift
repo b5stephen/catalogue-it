@@ -39,14 +39,6 @@ struct CatalogueStorageSection: View {
         .task(id: run?.isFinished) {
             scan = await optimiser.scan(catalogueID: catalogue.persistentModelID)
         }
-        .optimisePhotosConfirmation(
-            isPresented: $confirming,
-            count: offer?.count ?? 0,
-            savedBytes: offer?.savedBytes ?? 0,
-            quality: quality
-        ) {
-            optimiser.start(catalogueID: catalogue.persistentModelID, quality: quality, photoCount: scan?.count ?? 0)
-        }
     }
 
     private var offer: (count: Int, savedBytes: Int64)? {
@@ -88,6 +80,17 @@ struct CatalogueStorageSection: View {
                 }
             }
             .disabled(optimiser.isRunning)
+            // On the button, not the section: a section's modifiers are copied onto every row,
+            // and each copy would present its own dialog and backup sheet.
+            .optimisePhotosConfirmation(
+                isPresented: $confirming,
+                catalogueID: catalogue.persistentModelID,
+                count: offer.count,
+                savedBytes: offer.savedBytes,
+                quality: quality
+            ) {
+                optimiser.start(catalogueID: catalogue.persistentModelID, quality: quality, photoCount: scan?.count ?? 0)
+            }
         }
     }
 }

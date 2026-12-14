@@ -51,6 +51,8 @@ struct ShareSheetAnchor: NSViewRepresentable {
 /// should point at.
 struct ShareSheetAnchor: UIViewRepresentable {
     @Binding var content: ShareSheetContent?
+    /// When the sheet closes, whether or not something was shared.
+    var onComplete: (() -> Void)?
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -65,11 +67,11 @@ struct ShareSheetAnchor: UIViewRepresentable {
         // re-render can't present it twice.
         Task {
             self.content = nil
-            Self.present(content, from: uiView)
+            Self.present(content, from: uiView, onComplete: onComplete)
         }
     }
 
-    private static func present(_ content: ShareSheetContent, from anchor: UIView) {
+    private static func present(_ content: ShareSheetContent, from anchor: UIView, onComplete: (() -> Void)?) {
         guard var presenter = anchor.owningViewController else { return }
         while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
             presenter = presented
@@ -87,6 +89,9 @@ struct ShareSheetAnchor: UIViewRepresentable {
             controller = UIActivityViewController(activityItemsConfiguration: configuration)
         case .file(let url):
             controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        }
+        if let onComplete {
+            controller.completionWithItemsHandler = { _, _, _, _ in onComplete() }
         }
         controller.popoverPresentationController?.sourceView = anchor
         controller.popoverPresentationController?.sourceRect = anchor.bounds

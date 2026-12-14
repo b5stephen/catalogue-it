@@ -5,7 +5,6 @@
 
 import SwiftUI
 import SwiftData
-import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 #else
@@ -573,24 +572,8 @@ struct ExportComposerView: View {
             return
         }
         runExport(work, then: { url in
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = url.lastPathComponent
-            panel.canCreateDirectories = true
-            panel.isExtensionHidden = false
-            if url.hasDirectoryPath {
-                panel.allowedContentTypes = [.folder]
-            } else if let type = UTType(filenameExtension: url.pathExtension) {
-                panel.allowedContentTypes = [type]
-            }
-            let response = panel.runModal()
-            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            guard response == .OK, let destination = panel.url else { return }
             do {
-                // The panel has already asked whether to replace an existing file.
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.trashItem(at: destination, resultingItemURL: nil)
-                }
-                try FileManager.default.moveItem(at: url, to: destination)
+                try ExportSavePanel.save(url)
             } catch {
                 exportFailed = true
             }

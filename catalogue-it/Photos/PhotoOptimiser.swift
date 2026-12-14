@@ -96,28 +96,73 @@ extension PhotoStorageScan {
 extension View {
     /// The one-way warning every way into Optimise goes through. `perform` runs on Optimise,
     /// `onDecline` on the other choice (when given, it is labelled "Not Now" instead of Cancel).
+    /// With a `catalogueID` it also offers a full backup first, then asks again.
     func optimisePhotosConfirmation(
         isPresented: Binding<Bool>,
+        catalogueID: PersistentIdentifier?,
         count: Int,
         savedBytes: Int64,
         quality: PhotoQuality,
         perform: @escaping () -> Void,
         onDecline: (() -> Void)? = nil
     ) -> some View {
+        modifier(OptimiseConfirmation(
+            isPresented: isPresented, catalogueID: catalogueID, count: count, savedBytes: savedBytes,
+            quality: quality, perform: perform, onDecline: onDecline))
+    }
+}
+
+/// `isPresented` stays true while the backup runs, so a caller that closes when the question is
+/// answered (the editors) stays open until Optimise or the other choice is picked.
+private struct OptimiseConfirmation: ViewModifier {
+    @Binding var isPresented: Bool
+    let catalogueID: PersistentIdentifier?
+    let count: Int
+    let savedBytes: Int64
+    let quality: PhotoQuality
+    let perform: () -> Void
+    let onDecline: (() -> Void)?
+
+    @State private var showsDialog = false
+    @State private var backingUp = false
+
+    func body(content: Content) -> some View {
         let saving = savedBytes.formatted(.byteCount(style: .file))
-        return confirmationDialog(
-            "Optimise \(count) photos to \(quality.title)?",
-            isPresented: isPresented,
-            titleVisibility: .visible
-        ) {
-            Button("Optimise Photos", role: .destructive, action: perform)
-            if let onDecline {
-                Button("Not Now", role: .cancel, action: onDecline)
-            } else {
-                Button("Cancel", role: .cancel) {}
+        content
+            .onChange(of: isPresented, initial: true) { _, presented in
+                if presented, !backingUp { showsDialog = true }
             }
-        } message: {
-            Text("Saves about \(saving) of iCloud storage. Full-size originals are replaced on every device and can't be restored.")
-        }
+            .onChange(of: showsDialog) { _, showing in
+                // Dismissed without a choice, as by a tap outside.
+                if !showing, !backingUp { isPresented = false }
+            }
+            .confirmationDialog(
+                "Optimise \(count) photos to \(quality.title)?",
+                isPresented: $showsDialog,
+                titleVisibility: .visible
+            ) {
+                Button("Optimise Photos", role: .destructive) {
+                    isPresented = false
+                    perform()
+                }
+                if catalogueID != nil {
+                    Button("Export a Backup First") { backingUp = true }
+                }
+                if let onDecline {
+                    Button("Not Now", role: .cancel) {
+                        isPresented = false
+                        onDecline()
+                    }
+                } else {
+                    Button("Cancel", role: .cancel) { isPresented = false }
+                }
+            } message: {
+                Text("Saves about \(saving) of iCloud storage. Full-size originals are replaced on every device and can't be restored.")
+            }
+            .sheet(isPresented: $backingUp, onDismiss: { showsDialog = true }) {
+                if let catalogueID {
+                    CatalogueBackupSheet(catalogueID: catalogueID)
+                }
+            }
     }
 }

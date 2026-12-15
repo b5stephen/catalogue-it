@@ -19,6 +19,15 @@ All code files must be placed in the catalogue-it subfolder. Never place files i
   field), is No everywhere — display, status tabs, sort keys. Read them on an item through
   `CatalogueItem.isOn` / `displayValue(for:)`
 
+## Build warnings
+
+Swift warnings fail the build (`-warnings-as-errors` in `OTHER_SWIFT_FLAGS`), except deprecations,
+which a new SDK can add to unchanged code. The `SWIFT_TREAT_WARNINGS_AS_ERRORS` setting lands after
+that exception and cancels it. Other warnings (assets, project settings, deprecations) don't fail,
+and Xcode's MCP `BuildProject` reports only errors: before calling work done, grep its `fullLogPath`
+for `warning:` after both the macOS and iOS builds and fix what the change caused. Only recompiled
+files are in the log. `Metadata extraction skipped, no AppIntents.framework` is noise.
+
 ## CI and releases
 
 Xcode Cloud builds and tests every pushed branch; on `main`, a passing run archives and ships to

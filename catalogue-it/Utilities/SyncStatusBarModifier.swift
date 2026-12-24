@@ -34,7 +34,7 @@ private struct SyncStatusBarModifier: ViewModifier {
 
 extension View {
     /// Renders nothing while idle.
-    func cloudSyncStatusBar(isShown: Bool = true) -> some View {
+    func cloudSyncStatusBar(isShown: Bool) -> some View {
         modifier(SyncStatusBarModifier(isShown: isShown))
     }
 }

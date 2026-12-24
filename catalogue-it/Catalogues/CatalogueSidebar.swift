@@ -18,6 +18,8 @@ struct CatalogueSidebar: View {
     let onDelete: (Catalogue) -> Void
     let onMove: (IndexSet, Int) -> Void
 
+    /// Captured on tap, so the sheet keeps its content if the status clears while it's open.
+    @State private var shownProblem: SyncProblem?
     @State private var footerGap: CGFloat = 0
 
     var body: some View {
@@ -29,15 +31,29 @@ struct CatalogueSidebar: View {
             }
             .onMove(perform: onMove)
 
-            if !catalogues.isEmpty {
-                SyncOffNotice()
-                    .padding(.top, footerGap)
-            }
+            if !catalogues.isEmpty { footer }
         }
         .listStyle(.plain)
         .bottomAlignsFooter(gap: $footerGap)
         .listRowSpacing(AppConstants.CatalogueCard.rowSpacing)
         .contentMargins(.vertical, AppConstants.CatalogueCard.rowSpacing, for: .scrollContent)
+        .sheet(item: $shownProblem) { SyncDiagnosticsView(problem: $0) }
+    }
+
+    /// Rows, not a bottom inset: the coloured cards would scroll behind the text. At most one of
+    /// them shows at a time, so each carries the gap.
+    @ViewBuilder
+    private var footer: some View {
+        let status = CloudKitSyncMonitor.shared.status
+
+        SyncStatusBar(status: status) {
+            if case .failed(let problem) = status { shownProblem = problem }
+        }
+        .padding(.top, footerGap)
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        SyncOffNotice()
+            .padding(.top, footerGap)
     }
 
     @ViewBuilder

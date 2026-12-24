@@ -316,13 +316,8 @@ struct ContentView: View {
 #endif
         }
         .navigationTitle("Catalogues")
-#if os(macOS)
-        // With catalogues, the sidebar has its own line after the last one.
+        // With catalogues, the sidebars show both of these after the last one.
         .cloudSyncStatusBar(isShown: catalogues.isEmpty)
-#else
-        .cloudSyncStatusBar()
-#endif
-        // With catalogues, it follows the last one in the list.
         .safeAreaInset(edge: .bottom) {
             if catalogues.isEmpty { SyncOffNotice() }
         }

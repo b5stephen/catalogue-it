@@ -8,8 +8,8 @@ import SwiftUI
 // MARK: - Sync Status Bar
 
 /// Text only, like Mail's "Updated Just Now": a full-width strip sat oddly in the iPad sidebar.
-/// Renders nothing when idle, or when iCloud is off, which `SyncOffNotice` covers. The count is items landed during this
-/// run, shown once there are some, which implies no total we can't know.
+/// Renders nothing when idle, or when iCloud is off, which `SyncOffNotice` covers. The count is
+/// items landed during this run, shown once there are some, which implies no total we can't know.
 struct SyncStatusBar: View {
     let status: CloudKitSyncMonitor.Status
     var onShowError: () -> Void
@@ -21,8 +21,7 @@ struct SyncStatusBar: View {
 
         case .syncing(.download, let newItemCount):
             row {
-                ProgressView()
-                    .controlSize(.mini)
+                SyncSpinner()
                 if newItemCount > 0 {
                     Text("Syncing from iCloud · ^[\(newItemCount) new item](inflect: true)")
                 } else {
@@ -33,8 +32,7 @@ struct SyncStatusBar: View {
         case .syncing(.upload, _):
             // The local total says nothing about what is still queued.
             row {
-                ProgressView()
-                    .controlSize(.mini)
+                SyncSpinner()
                 Text("Syncing to iCloud")
             }
             .foregroundStyle(.secondary)
@@ -60,6 +58,20 @@ struct SyncStatusBar: View {
         .font(.footnote)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+    }
+}
+
+// MARK: - Sync Spinner
+
+/// A `List` reuses the row, and a reused `ProgressView` comes back blank unless its identity changes.
+private struct SyncSpinner: View {
+    @State private var appearance = 0
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.mini)
+            .id(appearance)
+            .onAppear { appearance += 1 }
     }
 }
 

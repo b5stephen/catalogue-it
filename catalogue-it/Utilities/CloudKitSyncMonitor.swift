@@ -42,6 +42,45 @@ nonisolated enum SyncProblem: Hashable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Sync Off Reason
+
+/// Why nothing syncs on this device until a setting changes.
+nonisolated enum SyncOffReason: Hashable, Sendable {
+    /// Signed out, or iCloud switched off for this app: CloudKit reports both as `.noAccount`.
+    case accountOff
+    /// Screen Time or a management profile.
+    case restricted
+
+    /// `nil` when syncing works or will resume by itself.
+    init?(_ status: CKAccountStatus?) {
+        switch status {
+        case .noAccount: self = .accountOff
+        case .restricted: self = .restricted
+        default: return nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .accountOff: String(localized: "iCloud is off for Catalogue It")
+        case .restricted: String(localized: "iCloud is restricted on this device")
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .accountOff:
+#if os(macOS)
+            String(localized: "Your catalogues are saved on this Mac but don't sync to your other devices. To sync them, open System Settings, click your name, then iCloud, and check that Catalogue It is turned on.")
+#else
+            String(localized: "Your catalogues are saved on this device but don't sync to your others. To sync them, open Settings, tap your name, then iCloud, and check that Catalogue It is turned on.")
+#endif
+        case .restricted:
+            String(localized: "Your catalogues are saved on this device but don't sync to your others. Screen Time or a management profile is blocking iCloud.")
+        }
+    }
+}
+
 // MARK: - CloudKit Sync Monitor
 
 /// Read from `NSPersistentCloudKitContainer.eventChangedNotification` with `object: nil`,
@@ -60,8 +99,9 @@ final class CloudKitSyncMonitor {
     }
 
     enum Status: Equatable {
-        /// Also when CloudKit isn't in use.
+        /// Also when CloudKit isn't in use, or the account is only temporarily unavailable.
         case idle
+        case off(SyncOffReason)
         /// `newItemCount` is zero for the routine incremental import every launch performs.
         case syncing(direction: Direction, newItemCount: Int)
         case failed(SyncProblem)
@@ -174,7 +214,11 @@ final class CloudKitSyncMonitor {
             inFlightDownloads.removeAll()
             inFlightUploads.removeAll()
             endRun()
-            status.map { Self.logger.debug("iCloud account unavailable (status \($0.rawValue))") }
+            status.map {
+                Self.logger.notice("iCloud account unavailable (status \($0.rawValue, privacy: .public))")
+            }
+            self.status = SyncOffReason(status).map(Status.off) ?? .idle
+        } else if case .off = self.status {
             self.status = .idle
         }
     }
@@ -274,7 +318,7 @@ final class CloudKitSyncMonitor {
     // MARK: - Error classification
 
     /// `nil` for conditions that aren't the user's to fix, including being signed out of iCloud,
-    /// which is a choice. Classifies the *unwrapped* errors: `CKError.partialFailure` matches
+    /// which `Status.off` covers. Classifies the *unwrapped* errors: `CKError.partialFailure` matches
     /// nothing itself, and quota, network and throttling errors nearly always arrive wrapped.
     nonisolated private static func problem(for error: Error?) -> SyncProblem? {
         guard let error else { return nil }

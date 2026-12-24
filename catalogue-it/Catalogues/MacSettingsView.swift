@@ -69,7 +69,13 @@ private struct MacICloudSettings: View {
             Section {
                 LabeledContent("Status") { status }
             } footer: {
-                Text("Catalogues, items and photos sync through your iCloud account to every device signed in to it.")
+                Group {
+                    if case .off(let reason) = monitor.status {
+                        Text(reason.explanation)
+                    } else {
+                        Text("Catalogues, items and photos sync through your iCloud account to every device signed in to it.")
+                    }
+                }
                     .foregroundStyle(.secondary)
             }
         }
@@ -85,9 +91,12 @@ private struct MacICloudSettings: View {
             if monitor.accountAvailable {
                 Label("Up to date", systemImage: "checkmark.icloud")
             } else {
-                Label("Not signed in to iCloud", systemImage: "icloud.slash")
+                Label("iCloud isn't available right now", systemImage: "icloud.slash")
                     .foregroundStyle(.secondary)
             }
+        case .off(let reason):
+            Label(reason.title, systemImage: "icloud.slash")
+                .foregroundStyle(.secondary)
         case .syncing(.download, _):
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)

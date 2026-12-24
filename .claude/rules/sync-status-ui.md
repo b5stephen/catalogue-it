@@ -2,6 +2,7 @@
 paths:
   - "catalogue-it/Utilities/CloudKitSyncMonitor.swift"
   - "catalogue-it/Utilities/SyncStatusBar*.swift"
+  - "catalogue-it/Utilities/SyncOffNotice.swift"
   - "catalogue-it/Utilities/SyncDiagnostics*.swift"
 ---
 
@@ -27,8 +28,13 @@ preserving:
 - The bar lives on the catalogue list only. An inset on the `NavigationSplitView` doesn't reach
   columns pushed onto their own stack in compact width, and on the item screen iOS 26 renders
   `.searchable` as a bottom bar occupying the same edge.
-- Not-signed-in, network and throttling errors are deliberately **not** surfaced — they are either
-  the user's choice or self-resolving. Only actionable failures (quota, schema) reach the UI.
+- Network, throttling and signed-out *errors* are deliberately **not** surfaced as failures. Only
+  actionable ones (quota, schema) are.
+- No account shows as `Status.off`: a quiet grey "iCloud is off for Catalogue It" (`SyncOffNotice`)
+  after the last catalogue, scrolling with the list. It is not in the pinned status bar and never in
+  the orange failure style, since it can stay up for good and is often the user's choice. CloudKit reports `.noAccount` both when signed
+  out and when iCloud is switched off for the app, so the wording must fit both.
+  `.temporarilyUnavailable` and `.couldNotDetermine` show nothing in the list.
 
 ## Reporting sync failures from the field
 

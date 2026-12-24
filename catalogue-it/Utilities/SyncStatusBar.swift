@@ -8,7 +8,7 @@ import SwiftUI
 // MARK: - Sync Status Bar
 
 /// Text only, like Mail's "Updated Just Now": a full-width strip sat oddly in the iPad sidebar.
-/// Renders nothing when idle or signed out of iCloud. The count is items landed during this
+/// Renders nothing when idle, or when iCloud is off, which `SyncOffNotice` covers. The count is items landed during this
 /// run, shown once there are some, which implies no total we can't know.
 struct SyncStatusBar: View {
     let status: CloudKitSyncMonitor.Status
@@ -16,7 +16,7 @@ struct SyncStatusBar: View {
 
     var body: some View {
         switch status {
-        case .idle:
+        case .idle, .off:
             EmptyView()
 
         case .syncing(.download, let newItemCount):

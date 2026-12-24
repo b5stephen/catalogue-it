@@ -60,6 +60,8 @@ struct MacCatalogueSidebar: View {
                     }
             }
             .onMove(perform: onMove)
+
+            if !catalogues.isEmpty { SyncOffNotice() }
         }
         .listStyle(.sidebar)
         .focusable()

@@ -26,6 +26,8 @@ struct CatalogueSidebar: View {
                 row(catalogue)
             }
             .onMove(perform: onMove)
+
+            if !catalogues.isEmpty { SyncOffNotice() }
         }
         .listStyle(.plain)
         .listRowSpacing(AppConstants.CatalogueCard.rowSpacing)

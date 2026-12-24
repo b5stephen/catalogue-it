@@ -325,6 +325,10 @@ struct ContentView: View {
         }
         .navigationTitle("Catalogues")
         .cloudSyncStatusBar()
+        // With catalogues, it follows the last one in the list.
+        .safeAreaInset(edge: .bottom) {
+            if catalogues.isEmpty { SyncOffNotice() }
+        }
         .overlay {
             if catalogues.isEmpty {
                 // "No Catalogues" during the first import makes sync look broken.

@@ -7,9 +7,9 @@ import SwiftUI
 
 // MARK: - Sync Off Notice
 
-/// Scrolls with the catalogues rather than joining the pinned `SyncStatusBar`: it can stay up for
-/// good. Quiet, with no warning colour, since it's often the user's own choice.
-/// Renders nothing while iCloud is on.
+/// Scrolls after the last catalogue, or sits at the bottom of a short list: it can stay up for
+/// good, and pinned it would sit over the coloured cards. Quiet, with no warning colour, since it's
+/// often the user's own choice. Renders nothing while iCloud is on.
 struct SyncOffNotice: View {
     @State private var showingExplanation = false
 

@@ -14,6 +14,7 @@ struct MacCatalogueSidebar: View {
     @Environment(\.undoManager) private var undoManager
     let catalogues: [Catalogue]
     @Binding var selectedCatalogue: Catalogue?
+    let onNew: () -> Void
     let onEdit: (Catalogue) -> Void
     let onDelete: (Catalogue) -> Void
     let onMove: (IndexSet, Int) -> Void
@@ -21,6 +22,9 @@ struct MacCatalogueSidebar: View {
     /// Spring-loading, as in Finder: a drag held over a catalogue opens it, so the rows can be
     /// dropped in its table instead.
     @State private var springTask: Task<Void, Never>?
+    /// Captured on click, so the sheet keeps its content if the status clears while it's open.
+    @State private var shownProblem: SyncProblem?
+    @State private var footerGap: CGFloat = 0
 
     var body: some View {
         // No `List(selection:)`: its highlight draws behind the card whatever the row background,
@@ -61,13 +65,33 @@ struct MacCatalogueSidebar: View {
             }
             .onMove(perform: onMove)
 
-            if !catalogues.isEmpty { SyncOffNotice() }
+            if !catalogues.isEmpty { footer }
         }
         .listStyle(.sidebar)
+        .bottomAlignsFooter(gap: $footerGap)
         .focusable()
         .focusEffectDisabled()
         .onMoveCommand(perform: moveSelection)
+        .sheet(item: $shownProblem) { SyncDiagnosticsView(problem: $0) }
         .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
+    }
+
+    /// Rows, not a bottom inset: the coloured cards would scroll behind the text.
+    @ViewBuilder
+    private var footer: some View {
+        let status = CloudKitSyncMonitor.shared.status
+
+        Button("New Catalogue", systemImage: "plus.circle", action: onNew)
+            .buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .padding(.top, footerGap)
+            .listRowSeparator(.hidden)
+        SyncStatusBar(status: status) {
+            if case .failed(let problem) = status { shownProblem = problem }
+        }
+        .listRowSeparator(.hidden)
+        SyncOffNotice()
     }
 
     private func moveSelection(_ direction: MoveCommandDirection) {

@@ -10,6 +10,7 @@ import SwiftUI
 /// On the catalogue list only: a split-view inset doesn't reach columns pushed onto their own
 /// stack in compact width, and on the item screen iOS 26 puts `.searchable` on the same edge.
 private struct SyncStatusBarModifier: ViewModifier {
+    let isShown: Bool
     /// Captured on tap, so the sheet keeps its content if the status clears while it's open.
     @State private var shownProblem: SyncProblem?
 
@@ -18,10 +19,12 @@ private struct SyncStatusBarModifier: ViewModifier {
 
         content
             .safeAreaInset(edge: .bottom) {
-                SyncStatusBar(status: status) {
-                    if case .failed(let problem) = status { shownProblem = problem }
+                if isShown {
+                    SyncStatusBar(status: status) {
+                        if case .failed(let problem) = status { shownProblem = problem }
+                    }
+                    .animation(.default, value: status)
                 }
-                .animation(.default, value: status)
             }
             .sheet(item: $shownProblem) { problem in
                 SyncDiagnosticsView(problem: problem)
@@ -31,7 +34,7 @@ private struct SyncStatusBarModifier: ViewModifier {
 
 extension View {
     /// Renders nothing while idle.
-    func cloudSyncStatusBar() -> some View {
-        modifier(SyncStatusBarModifier())
+    func cloudSyncStatusBar(isShown: Bool = true) -> some View {
+        modifier(SyncStatusBarModifier(isShown: isShown))
     }
 }

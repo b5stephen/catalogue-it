@@ -301,19 +301,11 @@ struct ContentView: View {
             MacCatalogueSidebar(
                 catalogues: catalogues,
                 selectedCatalogue: Binding(get: { selectedCatalogue }, set: { requestSwitch(to: $0) }),
+                onNew: { showingAddCatalogue = true },
                 onEdit: { requestSwitch(to: $0, edit: true) },
                 onDelete: { requestDelete($0) },
                 onMove: moveCatalogues
             )
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !catalogues.isEmpty {
-                    Button("New Catalogue", systemImage: "plus.circle") { showingAddCatalogue = true }
-                        .buttonStyle(.borderless)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                }
-            }
 #else
             CatalogueSidebar(
                 catalogues: catalogues,
@@ -324,7 +316,12 @@ struct ContentView: View {
 #endif
         }
         .navigationTitle("Catalogues")
+#if os(macOS)
+        // With catalogues, the sidebar has its own line after the last one.
+        .cloudSyncStatusBar(isShown: catalogues.isEmpty)
+#else
         .cloudSyncStatusBar()
+#endif
         // With catalogues, it follows the last one in the list.
         .safeAreaInset(edge: .bottom) {
             if catalogues.isEmpty { SyncOffNotice() }

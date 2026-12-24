@@ -25,16 +25,19 @@ preserving:
 - Nothing shows until a run has been in flight for a while: 1s on an empty store (a new device
   pulling everything down, where the bar is the only sign of life), 3s once catalogues exist.
   Routine launch and foreground checks finish well inside that, so they don't flash the bar.
+- On the Mac the bar is a row after the last catalogue, with New Catalogue; it is pinned only while
+  there are no catalogues. On iOS it is pinned.
 - The bar lives on the catalogue list only. An inset on the `NavigationSplitView` doesn't reach
   columns pushed onto their own stack in compact width, and on the item screen iOS 26 renders
   `.searchable` as a bottom bar occupying the same edge.
 - Network, throttling and signed-out *errors* are deliberately **not** surfaced as failures. Only
   actionable ones (quota, schema) are.
 - No account shows as `Status.off`: a quiet grey "iCloud is off for Catalogue It" (`SyncOffNotice`)
-  after the last catalogue, scrolling with the list. It is not in the pinned status bar and never in
-  the orange failure style, since it can stay up for good and is often the user's choice. CloudKit reports `.noAccount` both when signed
-  out and when iCloud is switched off for the app, so the wording must fit both.
-  `.temporarilyUnavailable` and `.couldNotDetermine` show nothing in the list.
+  after the last catalogue, scrolling with the list (`bottomAlignsFooter` holds it at the bottom of a
+  short one); pinned, it would sit over the coloured cards for good. Never in the orange failure
+  style, since it is often the user's choice. CloudKit reports `.noAccount` both when signed out and
+  when iCloud is switched off for the app, so the wording must fit both. `.temporarilyUnavailable`
+  and `.couldNotDetermine` show nothing in the list.
 
 ## Reporting sync failures from the field
 

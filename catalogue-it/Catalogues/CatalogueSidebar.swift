@@ -18,6 +18,8 @@ struct CatalogueSidebar: View {
     let onDelete: (Catalogue) -> Void
     let onMove: (IndexSet, Int) -> Void
 
+    @State private var footerGap: CGFloat = 0
+
     var body: some View {
         // Clear row backgrounds hand the whole row rect to the card. `listRowSpacing` rather than
         // insets keeps the swipe buttons flush with the card edges.
@@ -27,9 +29,13 @@ struct CatalogueSidebar: View {
             }
             .onMove(perform: onMove)
 
-            if !catalogues.isEmpty { SyncOffNotice() }
+            if !catalogues.isEmpty {
+                SyncOffNotice()
+                    .padding(.top, footerGap)
+            }
         }
         .listStyle(.plain)
+        .bottomAlignsFooter(gap: $footerGap)
         .listRowSpacing(AppConstants.CatalogueCard.rowSpacing)
         .contentMargins(.vertical, AppConstants.CatalogueCard.rowSpacing, for: .scrollContent)
     }

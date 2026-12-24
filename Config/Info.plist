@@ -30,6 +30,15 @@
 			<string>dev.etched.catalogue-it.backup</string>
 			<key>UTTypeDescription</key>
 			<string>Catalogue-It Backup</string>
+			<key>UTTypeIcons</key>
+			<dict>
+				<key>UTTypeIconBackgroundName</key>
+				<string>CatalogueDocumentFill</string>
+				<key>UTTypeIconBadgeName</key>
+				<string>CatalogueDocumentBadge</string>
+				<key>UTTypeIconText</key>
+				<string>catalogue</string>
+			</dict>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.zip-archive</string>
